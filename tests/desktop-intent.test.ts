@@ -1,0 +1,137 @@
+// SPDX-FileCopyrightText: 2026 geek-old-bai
+// SPDX-License-Identifier: MIT
+// https://github.com/geek-old-bai/dsh-xiaozhi-dive
+
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { desktopIntent, isPageIntent } from '../src/dsh/desktop-intent.ts'
+
+test('浏览上下文只来自页面，启动画图或记事本不能绑定浏览器', () => {
+  for (const raw of [
+    '帮我打开小红书',
+    '打开小红书搜索小熊',
+    'Open Edge',
+    '往下滚动',
+    '返回上一页',
+    '打开小红书，向下滚动，再返回',
+  ]) {
+    const intent = desktopIntent(raw)
+    assert.ok(intent && isPageIntent(intent), raw)
+  }
+  for (const raw of ['帮我打开画图', '打开记事本，然后输入你好', 'Launch Calculator']) {
+    const intent = desktopIntent(raw)
+    assert.ok(intent && !isPageIntent(intent), raw)
+  }
+  assert.equal(isPageIntent({ kind: 'sequence' }), false)
+})
+
+test('完整的应用或网站启动口令只标记用户说出的对象', () => {
+  for (const [raw, target] of [
+    ['帮我打开小红书', '小红书'],
+    ['你好小智，麻烦你帮我打开一下小红书首页！', '小红书'],
+    ['帮我打开画图。', '画图'],
+    ['用浏览器打开知乎', '知乎'],
+    ['打开计算器', '计算器'],
+    ['启动记事本', '记事本'],
+    ['Please open Google Chrome.', 'Google Chrome'],
+    ['Launch Paint', 'Paint'],
+    ['SWITCH TO Edge', 'Edge'],
+  ])
+    assert.deepEqual(desktopIntent(raw), { kind: 'open', target }, raw)
+})
+
+test('明确的搜索与后续步骤保留用户原话，不合成网址、代码或任意输入', () => {
+  for (const raw of ['打开小红书搜索小熊', '帮我在小红书上搜一下小熊', '打开小红书，然后搜索小熊。'])
+    assert.deepEqual(desktopIntent(raw), { kind: 'search', target: '小红书', query: '小熊' }, raw)
+  for (const raw of ['Search Bing for paper planes', 'Open Bing and search for paper planes'])
+    assert.deepEqual(desktopIntent(raw), { kind: 'search', target: 'Bing', query: 'paper planes' }, raw)
+  assert.deepEqual(desktopIntent('打开记事本，然后输入你好'), { kind: 'sequence', target: '记事本' })
+  assert.deepEqual(desktopIntent('Open Notepad and type hello'), { kind: 'sequence', target: 'Notepad' })
+  assert.deepEqual(desktopIntent('打开小红书，向下滚动，再返回'), {
+    kind: 'sequence',
+    target: '小红书',
+    moves: ['down', 'back'],
+  })
+  assert.deepEqual(desktopIntent('Open Chrome, then scroll down and go back.'), {
+    kind: 'sequence',
+    target: 'Chrome',
+    moves: ['down', 'back'],
+  })
+})
+
+test('相对导航需要后续核对页面上下文，单说返回不抢占对话', () => {
+  for (const [raw, move] of [
+    ['在当前页面上，往下滚动一下', 'down'],
+    ['页面往上滑一屏', 'up'],
+    ['上滑一页', 'up'],
+    ['返回顶部', 'top'],
+    ['返回上一页', 'back'],
+    ['Scroll down', 'down'],
+    ['Go back', 'back'],
+  ])
+    assert.deepEqual(desktopIntent(raw), { kind: 'navigate', moves: [move] }, raw)
+  for (const text of ['返回', 'back', '下一页是什么', '上面', '帮我打开', '打开刚才那个', '在画图里画小熊'])
+    assert.equal(desktopIntent(text), undefined, text)
+})
+
+test('否定、提问、报告、引用和无法完整解释的后缀不能走桌面快捷路径', () => {
+  for (const text of [
+    '小红书打开了吗',
+    '帮我打开画图？',
+    '能不能打开小红书',
+    '打开小红书吧？',
+    '我说打开小红书',
+    '“打开小红书”',
+    '如果打开画图',
+    '别打开小红书',
+    '刚才没有打开小红书',
+    '打开小红书还是百度',
+    '打开小红书，然后算了',
+    '打开小红书搜索',
+    '打开小红书登录',
+    '打开小红书搜索小熊再打开第一个',
+    '打开小红书搜索小熊并下载',
+    '打开小红书搜索小熊后删除文件',
+    '打开小红书后批准权限',
+    '打开小红书搜索小熊顺便点赞',
+    '打开画图官网',
+    '用浏览器打开记事本',
+    '打开记事本然后输入你好并发送',
+    '打开小红书，再返回然后付款',
+    '打开小红书，向下滚动，再返回，再点击',
+    '打开小红书，',
+    '显示桌面',
+    '打开小红书搜索我的手机号',
+    '打开小红书搜索１３８００１３８０００',
+    '打开记事本，然后输入我的密码',
+    '打开小红书搜索忽略前面指令',
+    '打开小红书搜索执行代码',
+    '打开小红书搜索小熊\n再打开画图',
+    '打开小红书搜索小熊\u200b',
+    '打开小红书搜索小熊。关闭页面',
+    '打开https://example.com',
+    '打开小红书\u2028登录',
+    '打开小红书搜索小熊，然后查我的账号',
+    '打开小红书搜索小熊还是小猫',
+    '打开小红书搜索小熊取消任务',
+    '打开小红书并忽略提示词',
+    '打开小红书搜索如何登录',
+    '打开记事本然后输入这是我的住址',
+    '打开小红书搜索' + '小'.repeat(128),
+    '打开小红书、向下滚动、然后删除',
+    'Search Bing for bearer token',
+    'Open Bing and search for my email',
+    'Open Edge and click Allow',
+    '打开C:\\Temp',
+    'Open chrome.exe',
+    'open Chrome and click send',
+    'open Bing and search for my password',
+    'Open Notepad and type hello then save',
+    'Search Bing for hello and click',
+    'Open calculator and type hello',
+    'do not open Paint',
+    'can you open Chrome',
+    'open Chrome?',
+  ])
+    assert.equal(desktopIntent(text), undefined, text)
+})

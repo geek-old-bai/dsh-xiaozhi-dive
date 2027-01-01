@@ -1,0 +1,63 @@
+{
+  "name": "@geek-old-bai/dsh-xiaozhi-dive",
+  "version": "0.1.9",
+  "icon": "./icon.svg",
+  "private": true,
+  "type": "module",
+  "description": "XiaozhiDive · 小智实时语音助手。为 DSH 提供语音插话、任务分流、进度查询和窗口复核。",
+  "homepage": "https://github.com/geek-old-bai/dsh-xiaozhi-dive",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/geek-old-bai/dsh-xiaozhi-dive.git"
+  },
+  "bugs": {
+    "url": "https://github.com/geek-old-bai/dsh-xiaozhi-dive/issues"
+  },
+  "main": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./client": "./dist/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/index.js",
+    "dist/client.js",
+    "icon.svg",
+    "cordis.patch.yml",
+    "LICENSE",
+    "README.md",
+    "README.en.md",
+    "README.es.md",
+    "README.ja.md",
+    "README.ko.md",
+    "README.ru.md",
+    "THIRD_PARTY_NOTICES.md",
+    "docs/assets/xiaozhi-dive-overview.svg",
+    "CHANGELOG.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  },
+  "engines": {
+    "dsh": ">=0.2.0-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0",
+    "node": ">=24"
+  },
+  "author": "geek-old-bai",
+  "license": "MIT",
+  "dependencies": {
+    "@geek-old-bai/dsh-xiaozhi-client": "git+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c"
+  },
+  "scripts": {
+    "dev": "node tools/build.ts --dev",
+    "build": "node tools/build.ts --release",
+    "test": "node tools/test.ts --dev",
+    "test:release": "node tools/test.ts --release"
+  }
+}

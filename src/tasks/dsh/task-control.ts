@@ -1,0 +1,79 @@
+// SPDX-FileCopyrightText: 2026 geek-old-bai
+// SPDX-License-Identifier: MIT
+// https://github.com/geek-old-bai/dsh-xiaozhi-dive
+
+import { assistantName } from './handoff.ts'
+
+/** Whole user utterances only. A device tool suggestion is never an input.
+ * Normalize the spoken destination separately from the requested operation. */
+const destination = new RegExp(assistantName, 'giu')
+const polite =
+  /^(?:嗯+|呃+|哎|那个|你好小智|小智|请你|请|麻烦你|麻烦|帮我|给我|替我|帮忙|再帮我|你帮我|我想要|我想|你能不能|能不能|可以帮我|现在|先|马上|赶紧|直接|来){0,8}/u
+const scope =
+  '(?:当前|这个|这项|现在|本次|本轮|这一轮|这次|这一个|正在(?:执行|进行|处理|运行|做|跑)(?:中)?)的?'
+const target = '(?:' + scope + ')?(?:DSH的?)?(?:' + scope + ')?(?:任务|工作)'
+const cancel = '(?:取消|停止|退出|中止|终止|结束|关闭|关掉|关了|停掉|停下|停了|打断|中断)(?:掉|一下|下来)?'
+const stopRequest = new RegExp(
+  '^(?:' +
+    cancel +
+    target +
+    '|(?:把|将)' +
+    target +
+    '(?:给我|给|先|直接)?' +
+    cancel +
+    '|' +
+    target +
+    '(?:停掉|关掉|取消掉|停下来))(?:吧|啊|啦|谢谢){0,2}$',
+  'u',
+)
+const read =
+  /^(?:请问|帮我|给我|获取一下|获取|查询一下|查询|查一下|查查|查|查看一下|查看|看一下|看看|告诉我|说一下|说说|汇报一下|汇报|播报|报告|问一下|了解一下|我想知道|一下|下)/u
+const status =
+  /^(?:是|处于|到了|在)?(?:什么|啥|怎样的|哪个)?(?:状态|进度|情况|阶段|进展)(?:是|到|有)?(?:什么|啥|如何|怎样|怎么样|多少|哪里|哪了|哪一步|怎么样了|什么样了)?(?:了|呢|啊|吗|吧|呀|啦|谢谢){0,2}$/u
+const running =
+  /^(?:还在(?:运行|执行|做|处理|跑)|(?:做到|进行到|执行到|到)(?:哪|哪儿|哪里|哪一步|什么阶段)|(?:完成|做完|结束|处理完|跑完|停下|停止|取消)(?:了没|没有|了吗|了没有)|怎么样)(?:了|呢|啊|吗|呀|啦){0,2}$/u
+
+// Keep this evidence until the final transcript is known. Normalizing “取消任务？”
+// or “取消任务……” into an imperative would turn a question or pause into consent.
+export function uncertainControl(raw: string) {
+  return /[?]|\.{2}|。{2}|[,、;]$/u.test(raw.normalize('NFKC').trim())
+}
+
+export function taskControl(raw: string): 'status' | 'cancel' | undefined {
+  if (!raw || raw.length > 128 || /[\p{Cc}\p{Cf}]/u.test(raw)) return
+  const normalized = raw
+    .normalize('NFKC')
+    .trim()
+    .replace(/[,.。!?、 ]+$/gu, '')
+    .replace(/[ ,、]/gu, '')
+    .replace(destination, 'DSH')
+  const body = normalized
+    .replace(polite, '')
+    .replace(/^(?:让|请|叫|用)?DSH(?:的)?/u, '')
+    .replace(polite, '')
+    .replace(/^那就/u, '')
+  if (!uncertainControl(raw) && !/能不能|可以帮我/u.test(normalized) && stopRequest.test(body))
+    return 'cancel'
+  // Read-only requests allow a spoken filler or a missing syllable in
+  // “DSH 任[务]状态”. Never repair a stop instruction by guessing its object.
+  let tail = normalized.replace(polite, '')
+  let topic = false
+  for (let i = 0; i < 12 && tail; i++) {
+    const before = tail
+    tail = tail.replace(read, '')
+    if (tail === before) {
+      tail = tail.replace(
+        /^(?:是?DSH|任务|工作|项目|进度条|任(?=状态|进度)|当前|本轮|目前|正在|还在进行中|现在|这次|这个|正在执行的任务|执行|运行|处理)(?:的)?/u,
+        '',
+      )
+      if (tail === before) break
+      topic = true
+    }
+  }
+  if (
+    (topic || /现在|DSH|状态|进度|进展/u.test(normalized)) &&
+    (status.test(tail) || (topic && running.test(tail)))
+  )
+    return 'status'
+  return undefined
+}

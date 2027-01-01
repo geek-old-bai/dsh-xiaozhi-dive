@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="XiaozhiDive">
+  <!-- SPDX-FileCopyrightText: 2026 geek-old-bai
+       SPDX-License-Identifier: MIT
+       https://github.com/geek-old-bai/dsh-xiaozhi-dive -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2=".82" y2="1">
+      <stop stop-color="#4988ff"/>
+      <stop offset="1" stop-color="#3631bd"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="17" fill="url(#sky)"/>
+  <path fill="#fff" d="M11 27c0-10 9-17 21-17s21 7 21 17-9 17-21 17h-2l-11 8 1-11c-6-3-9-8-9-14Z"/>
+  <path fill="none" stroke="#3d52d6" stroke-width="4" stroke-linecap="round" d="M20 26v3m6-7v11m6-15v19m6-15v11m6-7v3"/>
+  <path fill="#85faff" d="M45 39q1.5 8.5 10 10-8.5 1.5-10 10-1.5-8.5-10-10 8.5-1.5 10-10Z"/>
+</svg>

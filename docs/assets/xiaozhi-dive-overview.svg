@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 298" role="img" aria-labelledby="title desc">
+  <!-- SPDX-FileCopyrightText: 2026 geek-old-bai
+       SPDX-License-Identifier: MIT
+       https://github.com/geek-old-bai/dsh-xiaozhi-dive -->
+  <title id="title">XiaozhiDive 语音控制 DSH 的三个例子</title>
+  <desc id="desc">在当前任务修改苹果颜色、把导出放到下一轮、只查询任务进度。提交以 DSH 回执为准。</desc>
+  <defs>
+    <linearGradient id="scene" x2=".93" y2="1">
+      <stop stop-color="#f3f7ff"/><stop offset="1" stop-color="#eeefff"/>
+    </linearGradient>
+    <linearGradient id="audio" x2="1" y2=".5">
+      <stop stop-color="#2468dd"/><stop offset="1" stop-color="#615bdb"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="958" height="296" rx="24" fill="url(#scene)" stroke="#d8e2fb"/>
+  <g font-family="system-ui,'Microsoft YaHei',sans-serif" fill="#172753">
+    <text x="46" y="47" font-size="17" font-weight="650" fill="#434f8a">小智通话</text>
+    <text x="454" text-anchor="middle" y="47" font-size="17" font-weight="650" fill="#434f8a">XiaozhiDive</text>
+    <text x="637" y="47" font-size="17" font-weight="650" fill="#434f8a">DSH 助手</text>
+    <g fill="white">
+      <rect x="35" y="65" width="304" height="53" rx="14"/>
+      <rect x="35" y="136" width="304" height="53" rx="14"/>
+      <rect x="35" y="207" width="304" height="53" rx="14"/>
+      <rect x="620" y="65" width="304" height="195" rx="16"/>
+    </g>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <g id="wave" stroke="url(#audio)" stroke-width="3.5">
+        <path d="M56 90v4m6-10v16m6-22v27m6-19v11m6-9v7"/>
+      </g>
+      <use href="#wave" y="71"/><use href="#wave" y="142"/>
+      <path stroke="#b0bee3" stroke-width="2" d="M350 92h241l-7-6m7 6-7 6M350 163h241l-7-6m7 6-7 6M350 234h241l-7-6m7 6-7 6"/>
+      <path stroke="#e8edfa" d="M640 127h264m-264 71h264"/>
+    </g>
+    <g font-size="19" font-weight="520">
+      <text x="103" y="99">把苹果改成浅绿色</text>
+      <text x="103" y="170">画完再导出一张 PNG</text>
+      <text x="103" y="241">现在进度怎么样了？</text>
+    </g>
+    <g font-size="16" font-weight="620">
+      <rect x="387" y="74" width="134" height="36" rx="18" fill="#dce8ff"/>
+      <rect x="387" y="145" width="134" height="36" rx="18" fill="#e1ddff"/>
+      <rect x="387" y="216" width="134" height="36" rx="18" fill="#ccefe9"/>
+      <text x="422" y="98" fill="#194da9">插入修改</text>
+      <text x="422" y="169" fill="#5141a3">排到下轮</text>
+      <text x="422" y="240" fill="#156456">只读查询</text>
+    </g>
+    <g font-size="18">
+      <circle cx="649" cy="92" r="5" fill="#3974da"/>
+      <text x="669" y="99">在当前会话继续改图</text>
+      <circle cx="649" cy="163" r="5" fill="#7763e3"/>
+      <text x="669" y="170">等当前任务结束再导出</text>
+      <circle cx="649" cy="234" r="5" fill="#189b8d"/>
+      <text x="669" y="241">读取最近可用的任务摘要</text>
+    </g>
+  </g>
+</svg>

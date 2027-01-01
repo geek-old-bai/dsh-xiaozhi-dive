@@ -1,0 +1,121 @@
+<p align="center"><img src="./icon.svg" width="76" height="76" alt="XiaozhiDive"></p>
+
+<p align="center">
+  <a href="README.md">简体中文</a> · <a href="README.en.md">English</a> · <a href="README.ja.md">日本語</a> · <a href="README.ru.md">Русский</a> · <a href="README.ko.md">한국어</a> · <b>Español</b>
+</p>
+
+<h1 align="center">XiaozhiDive · Asistente de voz en tiempo real para DSH</h1>
+
+<p align="center">
+  Durante una llamada con Xiaozhi, puedes corregir una tarea de <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a>, consultar su progreso y dejar el siguiente paso en cola.
+</p>
+
+<p align="center">
+  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.9</code> · TypeScript · <a href="LICENSE">MIT</a>
+</p>
+
+<p align="center">
+  <a href="#install">Instalación</a> · <a href="#usage">Primera tarea</a> · <a href="#settings">Ajustes</a> · <a href="#privacy">Privacidad</a> · <a href="#development">Desarrollo</a>
+</p>
+
+XiaozhiDive es un complemento de terceros desarrollado de forma independiente por geek-old-bai. Es compatible con el protocolo de comunicación de XiaoZhi AI. El proyecto no tiene vínculos con XiaoZhi AI ni con OpenAI y no cuenta con el respaldo de ninguna de las dos entidades.
+
+> **¿Por dónde empiezo?** Abre **Cliente Xiaozhi → Asistente DSH** en la barra lateral para elegir una conversación. Si ya estás en el chat que buscas, pulsa **Llamar a Xiaozhi** junto al cuadro de mensaje. Usa una sola llamada a la vez.
+
+XiaozhiDive sigue el tema de DSH y amplía el [cliente Xiaozhi](https://github.com/geek-old-bai/dsh-xiaozhi-client). El cliente se ocupa de la activación del dispositivo, la conexión OTA, las palabras de activación y el audio. XiaozhiDive dirige tus instrucciones a DSH y muestra qué solicitudes ha aceptado.
+
+<a id="install"></a>
+
+## Instalación
+
+**La versión 0.1.9 está disponible como código fuente en GitHub y aún no se ha publicado en npm.**
+
+Clona el repositorio desde la carpeta donde quieras guardar el proyecto. Si ya tienes el código fuente, abre la carpeta raíz del proyecto y omite este paso.
+
+```sh
+git clone https://github.com/geek-old-bai/dsh-xiaozhi-dive.git
+cd dsh-xiaozhi-dive
+```
+
+Necesitas Node.js 24, Git, npm y pnpm. Abre una terminal en la carpeta de XiaozhiDive que contiene `package.json` y `cordis.patch.yml`. La compilación para distribución usa un commit fijo de Git del cliente Xiaozhi 0.6.9. Permite que el script `prepare` de esa dependencia genere `dist`.
+
+```sh
+npm ci --prefix tools --ignore-scripts
+pnpm install --frozen-lockfile
+npm run build
+npm run test:release
+```
+
+En DSH, ve a **Complementos → Añadir complemento → Instalar complemento de terceros** e introduce la ruta absoluta de la carpeta compilada. Conserva la carpeta en ese lugar. El manifiesto carga primero el cliente y después XiaozhiDive. Si ya tienes el cliente independiente o una versión anterior que proporciona `xiaozhiClient`, elige otro perfil de DSH.
+
+<a id="usage"></a>
+
+## Primera tarea
+
+1. Para usar la voz, vincula el dispositivo en **Xiaozhi → Dispositivo → Activación**. Para probar con texto, entra directamente en **Asistente DSH**.
+2. Elige una conversación principal existente. Escribe «Dibuja una manzana roja» y pulsa la flecha azul hacia arriba (**Enviar a DSH**) o Ctrl/Cmd + Enter. Si hay una tarea en curso, envía una corrección inmediata o pulsa **En cola** para dejarla para el siguiente turno.
+3. Activa **Vincular DSH** y pulsa **Llamar a Xiaozhi**. Si el dispositivo espera la palabra de activación, di «你好小智» y espera la señal. En **Chat original ↗** puedes ver el historial y gestionar permisos. Al cambiar de conversación se borra el borrador y se desvincula la voz.
+
+La interfaz sigue el idioma de DSH. Estos ejemplos usan los comandos en chino que reconocen las reglas integradas. Algunos diagnósticos también se muestran en chino.
+
+| Di | Resultado |
+| --- | --- |
+| 进度如何 | Consulta el progreso y el último resumen disponible. |
+| 发给 DSH，把苹果改成绿色 | Pide a DSH que cambie la manzana a verde. |
+| 做完再导出 | Deja la exportación en cola hasta que termine la tarea actual. |
+| 停一下 | Interrumpe la lectura y sigue escuchando. |
+| 取消任务 | Solicita a DSH que cancele la tarea. |
+
+**Interrumpir** corta la reproducción. **Detener tarea** pide cancelar el trabajo. La etiqueta desplegable identifica la herramienta en la transcripción. Para comprobar si DSH recibió la solicitud, busca su confirmación.
+
+<a id="settings"></a>
+
+## Ajustes
+
+Los cuatro controles de **Ajustes de DSH → XiaozhiDive** están activados de forma predeterminada. Las ventanas que comparten el almacenamiento local sincronizan los cambios.
+
+| Control | Al desactivarlo |
+| --- | --- |
+| Barra lateral | Oculta el icono y conserva el panel abierto, el borrador y la llamada. Puedes abrir el panel desde **Ajustes → Cliente Xiaozhi**. |
+| Botón de llamada | Oculta el acceso cuando no hay llamada. Durante la llamada puedes seguir colgando. |
+| Robot flotante | Oculta el robot y conserva un control compacto para las llamadas en segundo plano. |
+| Informes del cliente | Detiene la lectura automática y vacía la cola de avisos. Puedes seguir preguntando por el progreso de la tarea vinculada. Al reactivarlo se aplicará a la próxima llamada. |
+
+XiaozhiDive conserva las preferencias del cliente. Al desactivar XiaozhiDive se desvincula la conversación y el cliente recupera su interfaz habitual si sigue activo.
+
+## Acciones de escritorio y tiempos
+
+Las órdenes claras, como «Open Paint», omiten la clasificación con el modelo. Las tareas independientes esperan en la cola. DSH gestiona la ejecución y los permisos. Tras recibir un resultado del navegador, puedes decir «Scroll down» en la misma llamada durante 90 segundos. En Windows, DSH puede desplazar una vez un documento identificado sin ambigüedad y comprobar el cambio.
+
+En los ajustes de XiaozhiDive puedes consultar la mediana y el P95 o borrar los datos. Solo se guardan en el equipo las duraciones y los indicadores de resultado de las últimas 50 muestras. La ejecución incluye la espera de tu respuesta y excluye la cola.
+
+<a id="privacy"></a>
+
+## Privacidad
+
+- La llamada envía el audio al servicio Xiaozhi elegido. Al vincular una conversación, su modelo puede recibir nuevas transcripciones y resúmenes filtrados, incluso si se ejecuta en la nube. DSH guarda los mensajes enviados.
+- La herramienta de solo lectura `dsh_task_report` puede incluir conversaciones en segundo plano. En llamadas oficiales, el cliente lee los resúmenes localmente de forma predeterminada. Un servidor propio podría guardar los resúmenes enviados para su lectura.
+- DSH gestiona el acceso a las aplicaciones. Las capturas de una ventana autorizada pueden llegar al modelo de visión elegido. XiaozhiDive devuelve a Xiaozhi una conclusión en texto. Si cambia la ventana o la imagen no permite confirmar el cambio, comprueba el resultado en DSH.
+- Si activas la reconexión al recibir informes, un informe nuevo puede volver a activar el micrófono tras un corte o un tiempo de espera por inactividad. Cuelga manualmente para mantener la desconexión.
+
+<a id="development"></a>
+
+## Desarrollo
+
+Compila el [cliente Xiaozhi 0.6.9](https://github.com/geek-old-bai/dsh-xiaozhi-client) en la carpeta contigua `../dsh-xiaozhi-client`. Vuelve a la raíz de XiaozhiDive y ejecuta estos comandos.
+
+```sh
+npm ci --prefix tools --ignore-scripts
+npm run dev
+npm test
+```
+
+Instala la ruta absoluta de `.local/development` en un perfil de prueba. El comando compila una vez y enlaza el cliente local. Tras modificar el cliente, vuelve a compilar ambos proyectos. Las pruebas simulan llamadas, conversaciones y capturas. Comprueba el funcionamiento en un dispositivo real por separado.
+
+## Licencia
+
+La licencia MIT se aplica al código original de XiaozhiDive. Los materiales, las bibliotecas y los modelos de terceros conservan sus respectivas licencias.
+
+Copyright (c) 2026 geek-old-bai · [MIT](LICENSE) · [Avisos de terceros](THIRD_PARTY_NOTICES.md)
+
+[Repositorio en GitHub](https://github.com/geek-old-bai/dsh-xiaozhi-dive)

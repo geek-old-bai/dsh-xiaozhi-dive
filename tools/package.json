@@ -1,0 +1,19 @@
+{
+  "name": "@geek-old-bai/dsh-xiaozhi-dive-tools",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/geek-old-bai/dsh-xiaozhi-dive.git",
+    "directory": "tools"
+  },
+  "type": "module",
+  "dependencies": {
+    "@types/node": "24.19.5",
+    "@types/ws": "8.18.1",
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3",
+    "@types/react": "18.3.31",
+    "@foxglove/wasm-bz2": "0.3.0"
+  }
+}

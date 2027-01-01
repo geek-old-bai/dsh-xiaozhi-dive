@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 geek-old-bai
+# SPDX-License-Identifier: MIT
+# https://github.com/geek-old-bai/dsh-xiaozhi-dive
+allowBuilds:
+  '@geek-old-bai/dsh-xiaozhi-client@https://codeload.github.com/geek-old-bai/dsh-xiaozhi-client/tar.gz/11be46ee8f9f28c54c6dd0ed193672c25fc95e8c': true
+  esbuild: false
