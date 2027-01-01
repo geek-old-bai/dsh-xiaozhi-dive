@@ -13,17 +13,34 @@ const root = resolve(import.meta.dirname, '..')
 const { source, dev } = resolveClient(root, process.argv[2])
 // Verify what DSH actually resolves, independently of the compiler alias.
 const bundle = dev ? join(root, '.local', 'development') : root
-const spec = manifest(bundle).dependencies[client]
-const runtime = realpathSync(join(bundle, 'node_modules', client))
+const pkg = manifest(bundle)
+const spec = dev ? pkg.dependencies[client] : pkg.xiaozhiClientSource
 if (dev) {
+  const runtime = realpathSync(join(bundle, 'node_modules', client))
   assert.equal(spec, 'link:../../../dsh-xiaozhi-client')
   assert.equal(runtime, realpathSync(resolve(root, '../dsh-xiaozhi-client')))
 } else {
   assert.equal(spec, 'git+' + url + '#' + source.slice(-40))
-  assert.notEqual(runtime, resolve(root, '../dsh-xiaozhi-client'))
+  // The host profile, not this repository, is pnpm's root in a Git install.
+  // A Git subdependency fails before DSH can load either plugin. Even a
+  // version-only peer may trigger a lookup for the unpublished client.
+  for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+    const deps = pkg[field] ?? {}
+    assert.ok(!(client in deps), 'Install the client separately in DSH')
+    for (const version of Object.values(deps)) {
+      assert.doesNotMatch(String(version), /^(?:git|https?:|file:|link:|github:)/i)
+    }
+  }
+  assert.equal(pkg.scripts.prepare, 'node tools/build.ts --release')
+  assert.equal(pkg.scripts.prepare, pkg.scripts.build)
+  assert.ok(pkg.devDependencies.esbuild && pkg.devDependencies.typescript)
+  assert.ok(!readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8').includes(client))
+  assert.equal(pkg.main, './dist/index.js')
+  for (const entry of [pkg.main, pkg.exports['./client']]) {
+    assert.ok(pkg.files.includes(entry.slice(2)))
+  }
 }
-assert.equal(manifest(runtime).version, '0.6.9')
-const pkg = manifest(bundle)
+assert.equal(manifest(source).version, '0.6.9')
 assert.equal(pkg.version, manifest(root).version)
 assert.equal(pkg.license, 'MIT')
 assert.equal(pkg.icon, './icon.svg')
@@ -35,6 +52,8 @@ for (const file of pkg.files.filter((f: string) => f.startsWith('README'))) {
   const doc = readFileSync(join(root, file), 'utf8')
   assert.ok(doc.includes('XiaozhiDive') && doc.includes(pkg.name), file)
   assert.ok(doc.includes(pkg.homepage) && doc.includes('OpenAI'), file)
+  assert.ok(doc.includes(pkg.version) && doc.includes(pkg.homepage + '.git'), file)
+  assert.ok(doc.includes(manifest(root).xiaozhiClientSource.slice(4)), file)
 }
 for (const item of ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'icon.svg']) {
   assert.ok(pkg.files.includes(item), 'Missing distribution file: ' + item)
@@ -44,7 +63,7 @@ for (const item of ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'icon.svg']) {
 // only while their permission text and attribution still match.
 const license = (dir: string) => readFileSync(join(dir, 'LICENSE'), 'utf8').replace(/\r\n/g, '\n').trim()
 assert.equal(license(source), license(bundle), 'Review the bundled client attribution before release')
-const pinnedRevision = manifest(root).dependencies[client].split('#')[1]
+const pinnedRevision = manifest(root).xiaozhiClientSource.split('#')[1]
 const notices = readFileSync(join(bundle, 'THIRD_PARTY_NOTICES.md'), 'utf8')
 assert.ok(pinnedRevision && notices.includes(pinnedRevision), 'Check the client revision in the notices')
 // Check both the source tree and each shipped bundle. A dormant feature can
@@ -69,10 +88,11 @@ for (const dir of ['src', 'tests', 'tools', 'types']) {
   }
 }
 const patch = readFileSync(join(bundle, 'cordis.patch.yml'), 'utf8')
-assert.equal(patch.split(client).length, 2)
+assert.equal(patch.split(client).length, dev ? 2 : 1)
+if (!dev) assert.ok(!patch.includes('geek-old-bai-xiaozhi-client'))
 assert.ok(patch.includes('id: geek-old-bai-xiaozhi-dive'))
 assert.equal(patch.split(pkg.name).length, 2)
-assert.ok(patch.indexOf(client) < patch.indexOf(manifest(bundle).name))
+if (dev) assert.ok(patch.indexOf(client) < patch.indexOf(pkg.name))
 for (const file of ['index.js', 'client.js']) {
   const built = readFileSync(join(bundle, 'dist', file), 'utf8')
   assert.match(built, /^\/\*! SPDX-License-Identifier: MIT\r?\n/)

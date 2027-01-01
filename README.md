@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.9</code> · TypeScript · <a href="LICENSE">MIT</a>
+  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.10</code> · TypeScript · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -74,37 +74,53 @@ XiaozhiDive 负责连接当前会话、区分插话与新任务、核对回执�
 
 ## 安装插件
 
-**0.1.9 通过 GitHub 提供源码，尚未发布到 npm。**
+**已启用小智客户端 0.6.9 的用户，直接安装第 2 项。** XiaozhiDive 0.1.10 和小智客户端是同一份 DSH 配置中的两个插件，沿用现有设备绑定。两者都提供 Git 安装，尚未发布到 npm。
 
-已有构建好的项目目录时，直接在 DSH 的「插件 → 添加插件 → 安装第三方插件」中填入项目根目录的绝对路径。使用源码包时先解压并完成下面的构建。请保留安装目录。
+### DSH 桌面端
 
-| 使用方式 | 小智客户端来源 | 在 DSH 中选择 |
-| --- | --- | --- |
-| 发行构建 | [GitHub 0.6.9 · 固定提交 11be46e](https://github.com/geek-old-bai/dsh-xiaozhi-client/commit/11be46ee8f9f28c54c6dd0ed193672c25fc95e8c) | 本项目根目录 |
-| 开发联调 | 同级目录 `../dsh-xiaozhi-client` 下的 0.6.9 | `.local/development` |
+打开「插件 → 添加插件 → 安装第三方插件」，每次粘贴一个地址。
 
-清单依次加载客户端和 XiaozhiDive。若现有配置已单独加载小智客户端或其他集成版本，请使用独立测试配置，避免重复注册同一服务。
+**1. 安装并启用小智客户端 0.6.9**　[查看固定提交 11be46e](https://github.com/geek-old-bai/dsh-xiaozhi-client/commit/11be46ee8f9f28c54c6dd0ed193672c25fc95e8c)
+
+```text
+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c
+```
+
+**2. 在同一份配置中安装并启用 XiaozhiDive**
+
+```text
+https://github.com/geek-old-bai/dsh-xiaozhi-dive.git
+```
+
+回到已有对话，确认输入框旁有「小智通话」，侧栏「小智客户端」里有「DSH 助手」。如果只看见「小智官方」，先检查两个插件是否在同一配置下启用、构建是否成功，以及设置里是否隐藏了入口。
+
+- 遇到 `ERR_PNPM_EXOTIC_SUBDEP` 时，检查是否仍锁定旧版 0.1.9。重新从上面的 Dive 地址安装 0.1.10 或更高版本，保留 `blockExoticSubdeps`。已成功安装的客户端无需重装。
+- 若 DSH 提示需要授权构建，只允许你信任的插件运行 `prepare`。不支持自动构建的环境可改用下方的源码安装。
+- 从旧的本地整合版迁移时，先停用原来同时加载两个插件的整合版，避免重复提供同一个设备服务。请保留设备数据。
+
+### DSH Web 命令行
+
+首次安装可用一条命令把两个插件添加到 `web` 配置。已安装客户端时，只保留第二个地址。
+
+```sh
+dsh plugin --profile web add "git+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c" "git+https://github.com/geek-old-bai/dsh-xiaozhi-dive.git"
+dsh web --dump-config
+```
+
+若命令行出现 `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`，请核对来源和提交，在错误提示指定的配置文件中仅允许对应的完整包键，再重试。桌面端与 Web 版使用不同的配置。
 
 ### 从源码构建发行版
 
-从 GitHub 获取源码时，在准备存放项目的目录执行以下命令。已有源码可直接进入项目根目录，跳过这一步。
+先在目标 DSH 配置里启用基础客户端。准备 Node.js 24、Git 和 pnpm。已有 Dive 源码时，进入项目根目录并跳过前两行。
 
 ```sh
 git clone https://github.com/geek-old-bai/dsh-xiaozhi-dive.git
 cd dsh-xiaozhi-dive
-```
-
-准备 Node.js 24、Git、npm 和 pnpm，以下命令在 XiaozhiDive 项目根目录执行。此版本使用 pnpm 12.4.1 验证。
-
-```powershell
-npm ci --prefix tools --ignore-scripts
 pnpm install --frozen-lockfile
-npm run build
-npm run test:release
-(Resolve-Path .).Path
+pnpm run test:release
 ```
 
-根目录安装时要允许固定客户端的 prepare 构建。项目的 pnpm-workspace.yaml 仅允许指定来源。Git 仓库不含 dist，首次构建还会检出相同的提交到 .cache 并校验客户端接口与产物。此目录为源码工程，直接把未构建的目录交给 DSH 会缺少入口。
+安装依赖时 `prepare` 会从固定的 Git 提交获取客户端源码，用于编译和核对接口。若本机跳过安装脚本，请在测试前执行 `pnpm run build`。确认生成 `dist/index.js` 和 `dist/client.js` 后，在 DSH 添加插件时选择当前项目的根目录。请保留此目录。
 
 如果 macOS 在添加插件时报告 `ERR_PNPM_UNEXPECTED_STORE`，请检查报错路径。只有 `~/.dsh/profiles/desktop/node_modules` 从 `v10` 切换到 `v11` 的情形适用以下步骤。保存工作，按 ⌘Q 退出 DSH，备份桌面插件目录，再用 DSH 桌面版自带的命令重建依赖。完成后重试安装，无需调整全局 pnpm 设置。
 
@@ -136,13 +152,13 @@ npm run test:release
 将两个源码项目放在同一父目录。先按客户端 README 构建同级 `dsh-xiaozhi-client`，确保其 `dist` 产物与源码一致。然后回到 XiaozhiDive 根目录运行以下命令。
 
 ```powershell
-npm ci --prefix tools --ignore-scripts
-npm run dev
-npm test
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm run dev
+pnpm test
 (Resolve-Path .local/development).Path
 ```
 
-将最后一行打印的目录装入开发用 DSH。这里会创建直接指向同级客户端的目录链接，无需在 XiaozhiDive 根目录安装 Git 依赖。修改客户端后先重建客户端，再运行 `npm run dev`。此命令单次构建，不监听文件变化，也不会改写发行版的清单或产物。
+将最后一行打印的目录装入独立开发配置。仅开发构建会将同级客户端链接到 `.local/development` 并注册两个插件，请勿在同一配置再装基础客户端。修改客户端后先重建客户端，再运行 `pnpm run dev`。此命令单次构建，不监听文件变化，也不会改写发行版的清单或产物。
 
 ## 验证和适用范围
 

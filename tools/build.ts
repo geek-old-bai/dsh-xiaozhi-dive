@@ -12,7 +12,7 @@ const root = resolve(import.meta.dirname, '..')
 const { source, dev } = resolveClient(root, process.argv[2])
 const ui = join(source, 'src/ui')
 const dest = dev ? join(root, '.local', 'development') : root
-const modules = join(root, 'tools/node_modules')
+const modules = join(root, 'node_modules')
 const legalFiles = ['LICENSE', 'THIRD_PARTY_NOTICES.md']
 const banner = [
   '/*! SPDX-License-Identifier: MIT',
@@ -79,13 +79,20 @@ for (const browser of [false, true]) {
 if (dev) {
   const pkg = manifest(root)
   delete pkg.scripts
+  delete pkg.devDependencies
+  delete pkg.xiaozhiClientSource
   pkg.dependencies = { [client]: 'link:../../../dsh-xiaozhi-client' }
   const link = join(dest, 'node_modules', client)
   mkdirSync(dirname(link), { recursive: true })
   if (!existsSync(link)) symlinkSync(source, link, 'junction')
   if (realpathSync(link) !== realpathSync(source)) throw Error('Wrong dev link')
   writeFileSync(join(dest, 'package.json'), JSON.stringify(pkg, null, 2) + '\n')
-  for (const f of ['cordis.patch.yml', 'icon.svg', ...legalFiles]) {
+  // Only the isolated development bundle owns both rows. In production DSH
+  // loads the standalone client, so Dive must not register it a second time.
+  const patch = readFileSync(join(root, 'cordis.patch.yml'), 'utf8')
+  const clientPatch = readFileSync(join(source, 'cordis.patch.yml'), 'utf8')
+  writeFileSync(join(dest, 'cordis.patch.yml'), clientPatch.trimEnd() + '\n' + patch)
+  for (const f of ['icon.svg', ...legalFiles]) {
     mkdirSync(dirname(join(dest, f)), { recursive: true })
     writeFileSync(join(dest, f), readFileSync(join(root, f)))
   }

@@ -1,6 +1,6 @@
 {
   "name": "@geek-old-bai/dsh-xiaozhi-dive",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "icon": "./icon.svg",
   "private": true,
   "type": "module",
@@ -51,13 +51,20 @@
   },
   "author": "geek-old-bai",
   "license": "MIT",
-  "dependencies": {
-    "@geek-old-bai/dsh-xiaozhi-client": "git+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c"
-  },
   "scripts": {
+    "prepare": "node tools/build.ts --release",
     "dev": "node tools/build.ts --dev",
     "build": "node tools/build.ts --release",
     "test": "node tools/test.ts --dev",
     "test:release": "node tools/test.ts --release"
+  },
+  "xiaozhiClientSource": "git+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c",
+  "devDependencies": {
+    "@foxglove/wasm-bz2": "0.3.0",
+    "@types/node": "24.19.5",
+    "@types/react": "18.3.31",
+    "@types/ws": "8.18.1",
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3"
   }
 }

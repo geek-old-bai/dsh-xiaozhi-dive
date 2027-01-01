@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.9</code> · TypeScript · <a href="LICENSE">MIT</a>
+  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.10</code> · TypeScript · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -28,31 +28,52 @@ XiaozhiDive uses the DSH theme and extends the existing [Xiaozhi client](https:/
 
 ## Install
 
-**Version 0.1.9 is available as source on GitHub and has not been published to npm.**
+**XiaozhiDive 0.1.10 is a separate Git plugin.** It uses the Xiaozhi client in the same DSH profile. This version is available on GitHub and has not been published to npm.
 
-Clone the repository from a parent directory. If you already have the source, open the project root and skip this step.
+### DSH Desktop
+
+Open **Plugins → Add plugin → Install third-party plugin**. Paste one Git URL at a time.
+
+**1. Install and enable Xiaozhi client 0.6.9.** Skip this step if it is already enabled. Paired devices stay activated.
+
+```text
+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c
+```
+
+**2. Install and enable XiaozhiDive in the same profile.**
+
+```text
+https://github.com/geek-old-bai/dsh-xiaozhi-dive.git
+```
+
+If DSH asks for build permission, approve only Git plugins you trust. Keep `blockExoticSubdeps` enabled.
+
+### DSH Web CLI
+
+Install both plugins in the `web` profile with one command.
+
+```sh
+dsh plugin --profile web add "git+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c" "git+https://github.com/geek-old-bai/dsh-xiaozhi-dive.git"
+```
+
+### Build XiaozhiDive from source (optional)
+
+Enable the client in the target profile first. With Node.js 24, Git and pnpm installed, run the following commands. If you already have the source, start in the XiaozhiDive root and skip the first two lines.
 
 ```sh
 git clone https://github.com/geek-old-bai/dsh-xiaozhi-dive.git
 cd dsh-xiaozhi-dive
-```
-
-Open a terminal in the XiaozhiDive source folder containing `package.json` and `cordis.patch.yml`. Use Node.js 24, Git, npm and pnpm. The release build fetches the pinned Git commit of Xiaozhi client 0.6.9. Allow that dependency’s `prepare` script to build its missing `dist` files.
-
-```sh
-npm ci --prefix tools --ignore-scripts
 pnpm install --frozen-lockfile
-npm run build
-npm run test:release
+pnpm run test:release
 ```
 
-In DSH, open **Plugins → Add plugin → Install third-party plugin** and enter the absolute path to this built folder. Keep it in place. The plugin manifest loads the client and then XiaozhiDive. Use a separate DSH profile if the standalone client or a previous bundle already provides `xiaozhiClient`.
+`pnpm install` runs `prepare` automatically. To rebuild manually, run `pnpm run build`. In the DSH plugin installer, enter the absolute path of the built project root and keep that directory in place.
 
 <a id="usage"></a>
 
 ## First task
 
-1. For voice, open **Xiaozhi → Device → Activation** and pair the device. To try text first, go directly to **DSH Assistant**.
+1. For voice, pair the device under **Xiaozhi → Device → Activation** if needed. To try text first, go directly to **DSH Assistant**.
 2. Select an existing top-level conversation. Type “Draw a red apple” and click the blue up arrow (**Send to DSH**) or press Ctrl/Cmd + Enter. During a task, send a correction immediately or choose **Queue next** to wait for the next turn.
 3. Enable **Link DSH**, then **Call Xiaozhi**. When wake mode is active, say “你好小智” and wait for the cue. Use **Original chat ↗** for history and permission requests. Changing the target clears the draft and voice link.
 
@@ -105,12 +126,12 @@ Expand **Desktop task timings** in XiaozhiDive settings to see medians and P95. 
 Build [Xiaozhi client 0.6.9](https://github.com/geek-old-bai/dsh-xiaozhi-client) in the sibling folder `../dsh-xiaozhi-client`. From the XiaozhiDive root, run the following commands.
 
 ```sh
-npm ci --prefix tools --ignore-scripts
-npm run dev
-npm test
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm run dev
+pnpm test
 ```
 
-Install the absolute path of `.local/development` in a test profile. This one-time build links to the sibling client. Rebuild both after changing the client. The tests simulate calls, DSH sessions and screenshots. Verify live behavior separately.
+Install the absolute path of `.local/development` only in a separate test profile with neither plugin installed. The development build links to the sibling client and registers both plugins automatically. Rebuild both projects after changing the client. The tests simulate calls, DSH sessions and screenshots. Verify live behavior separately.
 
 ## License
 

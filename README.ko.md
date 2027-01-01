@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.9</code> · TypeScript · <a href="LICENSE">MIT</a>
+  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.10</code> · TypeScript · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -28,31 +28,52 @@ XiaozhiDive는 DSH 테마를 따르며 기존 [샤오즈 클라이언트](https:
 
 ## 설치
 
-**0.1.9는 GitHub에서 소스 코드로 제공되며 아직 npm에 배포되지 않았습니다.**
+**XiaozhiDive 0.1.10은 Git에서 별도로 설치하는 플러그인입니다.** 같은 DSH 프로필에서 활성화한 샤오즈 클라이언트를 사용합니다. 이 버전은 GitHub에서 제공되며 아직 npm에 배포되지 않았습니다.
 
-프로젝트를 저장할 폴더에서 다음 명령을 실행하세요. 소스 코드가 이미 있다면 프로젝트 루트로 이동하고 이 단계를 건너뛰세요.
+### DSH 데스크톱
+
+**플러그인 → 플러그인 추가 → 타사 플러그인 설치**를 열고 아래 Git 주소를 하나씩 붙여 넣으세요.
+
+**1. 샤오즈 클라이언트 0.6.9를 설치하고 활성화하세요.** 이미 활성화했다면 이 단계를 건너뛰세요. 연결한 기기를 다시 활성화할 필요는 없습니다.
+
+```text
+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c
+```
+
+**2. 같은 프로필에 XiaozhiDive를 설치하고 활성화하세요.**
+
+```text
+https://github.com/geek-old-bai/dsh-xiaozhi-dive.git
+```
+
+DSH가 빌드 권한을 요청하면 신뢰할 수 있는 Git 플러그인에만 권한을 부여하세요. `blockExoticSubdeps`는 활성화된 상태로 두세요.
+
+### DSH Web 명령줄
+
+아래 명령 하나로 `web` 프로필에 두 플러그인을 함께 설치할 수 있습니다.
+
+```sh
+dsh plugin --profile web add "git+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c" "git+https://github.com/geek-old-bai/dsh-xiaozhi-dive.git"
+```
+
+### 소스에서 XiaozhiDive 빌드하기 (선택 사항)
+
+먼저 사용할 프로필에서 샤오즈 클라이언트를 활성화하세요. Node.js 24, Git, pnpm을 설치한 뒤 아래 명령을 실행하세요. 이미 소스 코드가 있다면 XiaozhiDive 루트 폴더로 이동해 처음 두 줄은 건너뛰세요.
 
 ```sh
 git clone https://github.com/geek-old-bai/dsh-xiaozhi-dive.git
 cd dsh-xiaozhi-dive
-```
-
-Node.js 24, Git, npm, pnpm을 준비하세요. XiaozhiDive의 `package.json`과 `cordis.patch.yml`이 들어 있는 폴더에서 터미널을 여세요. 배포용 빌드는 샤오즈 클라이언트 0.6.9의 지정된 Git 커밋을 가져옵니다. 이 의존성의 `prepare` 스크립트를 허용해야 `dist` 파일이 생성됩니다.
-
-```sh
-npm ci --prefix tools --ignore-scripts
 pnpm install --frozen-lockfile
-npm run build
-npm run test:release
+pnpm run test:release
 ```
 
-DSH의 **플러그인 → 플러그인 추가 → 타사 플러그인 설치**에서 빌드한 폴더의 절대 경로를 입력하세요. 설치 후에도 폴더를 그대로 두세요. 플러그인 설정 파일은 클라이언트를 먼저 불러온 뒤 XiaozhiDive를 불러옵니다. 독립형 클라이언트나 기존 패키지가 이미 `xiaozhiClient`를 제공한다면 다른 프로필을 사용하세요.
+`pnpm install`을 실행하면 `prepare`가 자동으로 실행됩니다. 수동으로 다시 빌드하려면 `pnpm run build`를 실행하세요. DSH 플러그인 설치 화면에 빌드한 프로젝트 루트 폴더의 절대 경로를 입력하세요. 설치 후에도 폴더를 그대로 두세요.
 
 <a id="usage"></a>
 
 ## 첫 작업
 
-1. 음성을 사용하려면 **샤오즈 공식 → 기기 → 기기 활성화**에서 기기를 연결하세요. 글로 먼저 시험하려면 **DSH 도우미**를 여세요.
+1. 음성을 사용하려면 아직 연결하지 않은 기기를 **샤오즈 공식 → 기기 → 기기 활성화**에서 연결하세요. 글로 먼저 시험하려면 **DSH 도우미**를 여세요.
 2. 기존 기본 대화를 선택하고 “빨간 사과를 그려 줘”라고 입력한 뒤 파란색 위쪽 화살표(**DSH로 보내기**)를 누르거나 Ctrl/Cmd + Enter를 누르세요. 작업 중에는 수정 요청을 바로 보내거나 **다음 차례**로 미룰 수 있습니다.
 3. **DSH 연결**을 켜고 **샤오즈 통화**를 누르세요. 호출어 대기 상태라면 “你好小智”라고 말한 뒤 신호를 기다리세요. 대화 기록과 권한 요청은 **원본 대화 ↗**에서 확인합니다. 대화를 바꾸면 작성 중인 내용이 지워지고 이전 대화와의 음성 연결이 해제됩니다.
 
@@ -105,12 +126,12 @@ XiaozhiDive 설정에서 중앙값과 P95를 확인하거나 기록을 지울 �
 같은 상위 폴더의 `../dsh-xiaozhi-client`에서 [샤오즈 클라이언트 0.6.9](https://github.com/geek-old-bai/dsh-xiaozhi-client)를 빌드하세요. XiaozhiDive 루트로 돌아와 다음 명령을 실행하세요.
 
 ```sh
-npm ci --prefix tools --ignore-scripts
-npm run dev
-npm test
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm run dev
+pnpm test
 ```
 
-테스트 프로필에 `.local/development`의 절대 경로를 입력해 설치하세요. 이 명령은 한 번만 빌드하고 같은 상위 폴더에 있는 클라이언트에 연결합니다. 클라이언트를 수정하면 두 프로젝트를 다시 빌드하세요. 자동 테스트는 통화, DSH 대화, 화면 캡처를 모의로 진행합니다. 실제 기기 동작은 별도로 확인하세요.
+두 플러그인 모두 설치되지 않은 별도의 테스트 프로필에서만 `.local/development`의 절대 경로를 입력해 설치하세요. 개발 버전은 같은 상위 폴더에 있는 클라이언트에 연결하고 두 플러그인을 자동으로 등록합니다. 클라이언트를 수정하면 두 프로젝트를 다시 빌드하세요. 자동 테스트는 통화, DSH 대화, 화면 캡처를 모의로 진행합니다. 실제 기기 동작은 별도로 확인하세요.
 
 ## 라이선스
 

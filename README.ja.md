@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.9</code> · TypeScript · <a href="LICENSE">MIT</a>
+  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.10</code> · TypeScript · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -28,31 +28,52 @@ XiaozhiDive は DSH のテーマに合わせて、既存の[小智クライア�
 
 ## インストール
 
-**0.1.9 のソースコードは GitHub で公開しています。npm には未公開です。**
+**XiaozhiDive 0.1.10 は Git から個別にインストールするプラグインです。** 同じ DSH プロファイルで有効にした小智クライアントを利用します。GitHub で公開しており、npm には未公開です。
 
-プロジェクトを保存するディレクトリで次のコマンドを実行します。すでにソースコードがある場合は、プロジェクトのルートに移動し、この手順を省略してください。
+### DSH デスクトップ版
+
+「プラグイン → プラグインを追加 → サードパーティ製プラグインをインストール」を開き、次の Git URL を 1 件ずつ貼り付けます。
+
+**1. 小智クライアント 0.6.9 をインストールし、有効にします。** すでに有効な場合はこの手順を省略できます。連携済みのデバイスを再認証する必要はありません。
+
+```text
+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c
+```
+
+**2. 同じプロファイルに XiaozhiDive をインストールし、有効にします。**
+
+```text
+https://github.com/geek-old-bai/dsh-xiaozhi-dive.git
+```
+
+DSH がビルドの許可を求めた場合は、信頼できる Git プラグインのみ許可してください。`blockExoticSubdeps` は有効のままにします。
+
+### DSH Web のコマンドライン
+
+次のコマンドで両方のプラグインを `web` プロファイルに一括でインストールできます。
+
+```sh
+dsh plugin --profile web add "git+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c" "git+https://github.com/geek-old-bai/dsh-xiaozhi-dive.git"
+```
+
+### ソースから XiaozhiDive をビルドする場合
+
+先に対象のプロファイルで小智クライアントを有効にします。Node.js 24、Git、pnpm を用意し、次のコマンドを実行します。ソースコードが手元にある場合は、XiaozhiDive のルートに移動して最初の 2 行を省略してください。
 
 ```sh
 git clone https://github.com/geek-old-bai/dsh-xiaozhi-dive.git
 cd dsh-xiaozhi-dive
-```
-
-Node.js 24、Git、npm、pnpm を用意し、XiaozhiDive の `package.json` と `cordis.patch.yml` があるフォルダーで実行します。リリース用ビルドは Git で固定した小智クライアント 0.6.9 のコミットを使います。クライアントの `dist` を生成するため、この依存パッケージの `prepare` を許可してください。
-
-```sh
-npm ci --prefix tools --ignore-scripts
 pnpm install --frozen-lockfile
-npm run build
-npm run test:release
+pnpm run test:release
 ```
 
-DSH の「プラグイン → プラグインを追加 → サードパーティ製プラグインをインストール」で、ビルドしたフォルダーの絶対パスを指定します。インストール後もフォルダーを残してください。クライアント、XiaozhiDive の順に読み込まれます。単体版や旧版がすでに `xiaozhiClient` を提供している場合は、別のプロファイルを使います。
+`pnpm install` で `prepare` が自動的に実行されます。手動で再ビルドするには `pnpm run build` を実行します。DSH のプラグインインストール画面でビルド済みプロジェクトのルートの絶対パスを指定し、インストール後もそのフォルダーを残してください。
 
 <a id="usage"></a>
 
 ## 最初のタスク
 
-1. 音声を使う場合は「小智公式 → デバイス → 端末認証」でデバイスを連携します。文字で試す場合は「DSH アシスタント」から始められます。
+1. 音声を使う場合、未連携のデバイスは「小智公式 → デバイス → 端末認証」で連携します。文字で試す場合は「DSH アシスタント」から始められます。
 2. 既存のメインの会話を選んで「赤いリンゴを描いて」と入力し、青い上向きの矢印「DSH に送信」を押します。Ctrl / Cmd + Enter でも送信できます。作業中に修正を送るとすぐに反映を依頼でき、「次のターン」なら現在の作業が終わるまで待ちます。
 3. 「DSH 連携」をオンにし、「小智と通話」を押します。ウェイクワードの待機中は「你好小智」と呼びかけ、合図を待ちます。履歴や権限の確認には「元の会話 ↗」を使います。会話を切り替えると下書きと音声連携が解除されます。
 
@@ -105,12 +126,12 @@ XiaozhiDive の設定で中央値と P95 を確認し、記録を消去できま
 同じ親フォルダーの `../dsh-xiaozhi-client` で[小智クライアント 0.6.9](https://github.com/geek-old-bai/dsh-xiaozhi-client) をビルドします。XiaozhiDive のルートに戻り、以下を実行します。
 
 ```sh
-npm ci --prefix tools --ignore-scripts
-npm run dev
-npm test
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm run dev
+pnpm test
 ```
 
-テスト用プロファイルに `.local/development` の絶対パスを指定します。このコマンドは隣のクライアントにリンクして一度だけビルドします。クライアントを変更したら両方を再ビルドします。自動テストは通話、会話、画面の取得を模擬します。実機の動作は別途確認してください。
+`.local/development` の絶対パスは、どちらのプラグインも入っていないテスト専用プロファイルでのみ指定してください。開発版は同じ親フォルダーにあるクライアントにリンクし、両方のプラグインを自動登録します。クライアントを変更したら両方を再ビルドします。自動テストは通話、会話、画面の取得を模擬します。実機の動作は別途確認してください。
 
 ## ライセンス
 

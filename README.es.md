@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.9</code> · TypeScript · <a href="LICENSE">MIT</a>
+  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.10</code> · TypeScript · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -28,31 +28,52 @@ XiaozhiDive sigue el tema de DSH y amplía el [cliente Xiaozhi](https://github.c
 
 ## Instalación
 
-**La versión 0.1.9 está disponible como código fuente en GitHub y aún no se ha publicado en npm.**
+**XiaozhiDive 0.1.10 se instala como complemento independiente desde Git.** Utiliza el cliente Xiaozhi del mismo perfil de DSH. Esta versión está disponible en GitHub y aún no se ha publicado en npm.
 
-Clona el repositorio desde la carpeta donde quieras guardar el proyecto. Si ya tienes el código fuente, abre la carpeta raíz del proyecto y omite este paso.
+### DSH de escritorio
+
+Abre **Complementos → Añadir complemento → Instalar complemento de terceros**. Pega cada URL de Git por separado.
+
+**1. Instala y habilita el cliente Xiaozhi 0.6.9.** Omite este paso si ya está habilitado. Los dispositivos vinculados conservan su activación.
+
+```text
+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c
+```
+
+**2. Instala y habilita XiaozhiDive en el mismo perfil.**
+
+```text
+https://github.com/geek-old-bai/dsh-xiaozhi-dive.git
+```
+
+Si DSH solicita permiso para compilar, autoriza solo los complementos de Git en los que confíes. Mantén activada la opción `blockExoticSubdeps`.
+
+### DSH Web desde la línea de comandos
+
+Instala ambos complementos en el perfil `web` con un solo comando.
+
+```sh
+dsh plugin --profile web add "git+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c" "git+https://github.com/geek-old-bai/dsh-xiaozhi-dive.git"
+```
+
+### Compilar XiaozhiDive desde el código fuente (opcional)
+
+Habilita primero el cliente en el perfil de destino. Con Node.js 24, Git y pnpm instalados, ejecuta estos comandos. Si ya tienes el código fuente, abre la carpeta raíz de XiaozhiDive y omite las dos primeras líneas.
 
 ```sh
 git clone https://github.com/geek-old-bai/dsh-xiaozhi-dive.git
 cd dsh-xiaozhi-dive
-```
-
-Necesitas Node.js 24, Git, npm y pnpm. Abre una terminal en la carpeta de XiaozhiDive que contiene `package.json` y `cordis.patch.yml`. La compilación para distribución usa un commit fijo de Git del cliente Xiaozhi 0.6.9. Permite que el script `prepare` de esa dependencia genere `dist`.
-
-```sh
-npm ci --prefix tools --ignore-scripts
 pnpm install --frozen-lockfile
-npm run build
-npm run test:release
+pnpm run test:release
 ```
 
-En DSH, ve a **Complementos → Añadir complemento → Instalar complemento de terceros** e introduce la ruta absoluta de la carpeta compilada. Conserva la carpeta en ese lugar. El manifiesto carga primero el cliente y después XiaozhiDive. Si ya tienes el cliente independiente o una versión anterior que proporciona `xiaozhiClient`, elige otro perfil de DSH.
+`pnpm install` ejecuta `prepare` automáticamente. Para volver a compilar manualmente, ejecuta `pnpm run build`. En el instalador de complementos de DSH, introduce la ruta absoluta de la carpeta raíz del proyecto compilado y mantenla en esa ubicación.
 
 <a id="usage"></a>
 
 ## Primera tarea
 
-1. Para usar la voz, vincula el dispositivo en **Xiaozhi → Dispositivo → Activación**. Para probar con texto, entra directamente en **Asistente DSH**.
+1. Para usar la voz, vincula el dispositivo en **Xiaozhi → Dispositivo → Activación** si aún no lo has hecho. Para probar con texto, entra directamente en **Asistente DSH**.
 2. Elige una conversación principal existente. Escribe «Dibuja una manzana roja» y pulsa la flecha azul hacia arriba (**Enviar a DSH**) o Ctrl/Cmd + Enter. Si hay una tarea en curso, envía una corrección inmediata o pulsa **En cola** para dejarla para el siguiente turno.
 3. Activa **Vincular DSH** y pulsa **Llamar a Xiaozhi**. Si el dispositivo espera la palabra de activación, di «你好小智» y espera la señal. En **Chat original ↗** puedes ver el historial y gestionar permisos. Al cambiar de conversación se borra el borrador y se desvincula la voz.
 
@@ -105,12 +126,12 @@ En los ajustes de XiaozhiDive puedes consultar la mediana y el P95 o borrar los 
 Compila el [cliente Xiaozhi 0.6.9](https://github.com/geek-old-bai/dsh-xiaozhi-client) en la carpeta contigua `../dsh-xiaozhi-client`. Vuelve a la raíz de XiaozhiDive y ejecuta estos comandos.
 
 ```sh
-npm ci --prefix tools --ignore-scripts
-npm run dev
-npm test
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm run dev
+pnpm test
 ```
 
-Instala la ruta absoluta de `.local/development` en un perfil de prueba. El comando compila una vez y enlaza el cliente local. Tras modificar el cliente, vuelve a compilar ambos proyectos. Las pruebas simulan llamadas, conversaciones y capturas. Comprueba el funcionamiento en un dispositivo real por separado.
+Usa la ruta absoluta de `.local/development` solo en un perfil de prueba independiente en el que no esté instalado ninguno de los dos complementos. La versión de desarrollo enlaza el cliente de la carpeta contigua y registra ambos complementos automáticamente. Tras modificar el cliente, vuelve a compilar ambos proyectos. Las pruebas simulan llamadas, conversaciones y capturas. Comprueba el funcionamiento en un dispositivo real por separado.
 
 ## Licencia
 

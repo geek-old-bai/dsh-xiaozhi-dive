@@ -2,7 +2,5 @@
 # SPDX-License-Identifier: MIT
 # https://github.com/geek-old-bai/dsh-xiaozhi-dive
 - insert:
-    - id: geek-old-bai-xiaozhi-client
-      name: '@geek-old-bai/dsh-xiaozhi-client'
     - id: geek-old-bai-xiaozhi-dive
       name: '@geek-old-bai/dsh-xiaozhi-dive'
