@@ -28,6 +28,7 @@ export type CallView = {
   robot: RobotPose
   state: string
   me: string
+  completion?: string
   localReply?: string
   tool?: string
   reply: string
@@ -76,6 +77,9 @@ export function officialControl(
     reply = '',
     task = ''
   let preview: PreviewCard | undefined
+  // A task can finish while Xiaozhi is answering a different question or
+  // going back to sleep. This local row never schedules audio or an MCP call.
+  let completion: string | undefined
   let answer: Excerpt | undefined
   let queried: Outcome | undefined
   let statusOnly = false
@@ -119,8 +123,13 @@ export function officialControl(
     stopFallback()
     const epoch = fallbackEpoch
     const current = () =>
-      epoch === fallbackEpoch && excerpt === answer && !!lease && visible() &&
-      !reading && !announcing && (valid ? excerpt === automaticAnswer : !voiced)
+      epoch === fallbackEpoch &&
+      excerpt === answer &&
+      !!lease &&
+      visible() &&
+      !reading &&
+      !announcing &&
+      (valid ? excerpt === automaticAnswer : !voiced)
     let retries = 0
     const attempt = async () => {
       if (!current()) return
@@ -190,6 +199,15 @@ export function officialControl(
     const checking = current?.wake === 'checking'
     const welcome = current?.wake === 'open' && greeted
     const caption = clientCaption(core, reply, phase === 'waiting' || phase === 'speaking')
+    const silentNote =
+      (phase === 'ready' || queried === 'clarify') &&
+      me &&
+      !voiced &&
+      !answer &&
+      !caption.body &&
+      !announcing
+        ? task || undefined
+        : undefined
     render({
       phase,
       robot: paused ? 'asleep' : robotPose(phase, !!reading, current, welcome),
@@ -264,7 +282,10 @@ export function officialControl(
             }
           : undefined,
       me: offer?.text ?? me,
-      localReply: statusOnly ? answer?.text : undefined,
+      completion: !stop && !preview && phase === 'ready' && !announcing ? completion : undefined,
+      // A silent turn can finish with a local decision only. Do not hide
+      // that outcome behind the collapsed details or read arbitrary notes.
+      localReply: statusOnly && answer ? answer.text : silentNote,
       reply: caption.body,
       tool: caption.label,
       task,
@@ -290,6 +311,7 @@ export function officialControl(
     observer = undefined
     device?.close('', false, reason)
     previous.dispose()
+    completion = undefined
     me = reply = task = ''
     audio = undefined
     preparing = ''
@@ -313,8 +335,22 @@ export function officialControl(
       computer(event) {
         if (lease === link) call?.computer?.(event)
       },
-      progress(value) {
+      progress(value, finished, issue) {
         if (lease !== link) return
+        const receipt =
+          issue === 'failed'
+            ? '电脑操作未完成。请看当前 DSH 会话中的原因。'
+            : issue === 'unavailable'
+              ? '电脑操作尚未核实，请查看当前 DSH 会话。'
+              : finished
+                ? value?.outcome === 'complete'
+                  ? value.summary.replace(/^本轮已结束。/u, '任务已完成。')
+                  : '任务已结束。请在当前 DSH 会话查看结果。'
+                : undefined
+        if (completion !== receipt) {
+          completion = receipt
+          update()
+        }
         if (!value) {
           feed?.reset()
           if (answer?.progress) {
@@ -500,6 +536,7 @@ export function officialControl(
       voiced = false
       announcing = false
       link = lease = attach(services, id, true)
+      completion = undefined
       old.dispose()
       call?.interrupt()
       me = reply = task = ''
@@ -564,6 +601,16 @@ export function officialControl(
         context: () =>
           lease === link && speakingTo === link && connected && visible() ? link.turnContext() : undefined,
         waitForDecision: true,
+        // Incomplete sentences have a text prompt only. They also need the
+        // microphone back, without a spoken interruption between clauses.
+        hasLocalReply: () =>
+          lease === link &&
+          (!!answer || (queried === 'clarify' && !!task)) &&
+          !voiced &&
+          !reading &&
+          !announcing &&
+          !preview &&
+          visible(),
         interrupted: (timedOut) => {
           stopFallback()
           speakingTo = undefined
@@ -629,6 +676,7 @@ export function officialControl(
         },
         begin(fragment?: string) {
           speechTurn++
+          completion = undefined
           voiced = false
           speakingTo = sessionId ? link : undefined
           announcing = false
@@ -668,7 +716,11 @@ export function officialControl(
           const result = await target.official(text)
           if (lease === target && activeTurn === speechTurn) {
             queried = result
-            if (result && !answer && (target.statusQuery(text) || target.resultQuery(text) || recallQuery(text))) {
+            if (
+              result &&
+              !answer &&
+              (target.statusQuery(text) || target.resultQuery(text) || recallQuery(text))
+            ) {
               statusOnly = true
               answer = { text: resultNote(result), history: false }
             } else if (result && callControl(text).kind === 'cancel' && !answer && task) {
@@ -703,7 +755,7 @@ export function officialControl(
           if (lease !== link) return
           reply = ''
           if (!task || /只和小智聊|不确定|本句未发/.test(task))
-            task = '没有收到 DSH 的受理回执。请补充要求或点「发给 DSH」。'
+            task = queried === 'running' ? 'DSH 正在处理任务。' : '本句未提交。请说清要在哪个应用里做什么。'
           update()
         },
         missing() {

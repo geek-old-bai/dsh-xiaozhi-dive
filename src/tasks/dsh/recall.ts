@@ -21,6 +21,17 @@ const completed =
 const answer =
   /^(?:(?:执行|返回|任务|最终|处理|运行|查询|操作|工作|具体|详细|回复|回答|输出|反馈|生成|完成|得到)(?:的)?){0,2}(?:结果|答案|回答|回复|答复|结论|返回值|反馈|输出|摘要|回应|答复内容|回答内容|回复内容)(?:里|中)?(?:是|都|到底|具体|有|说|写|了|给我|包括|返回|怎么样|如何|讲|什么|哪些|啥|内容|的|呢|吗|啊|呀|没有){0,9}$/u
 
+export function repeatsReceipt(raw: string) {
+  if (raw.length > 60 || /[\p{C}]/u.test(raw)) return false
+  const text = raw
+    .normalize('NFKC')
+    .replace(/[ ,、。.!?]/gu, '')
+    .replace(prefix, '')
+  return /^(?:你)?(?:把刚才(?:那条|那个|的)?|刚才那条)?(?:再|重新)(?:给我)?(?:说|念|读|讲|播报|复述)(?:一遍|一次|一下)(?:吧|啊)?$|^(?:再)?(?:读|念|播报|复述)(?:一下|一遍)?刚才(?:的|那条|那个)(?:吧|啊)?$/u.test(
+    text,
+  )
+}
+
 // An anchored progress question may follow a noisy wake transcription.
 // Preserve the refusal / quotation / other-session checks in recallQuery.
 const progressTail =
@@ -30,7 +41,7 @@ export function progressQuestion(raw: string) {
   const text = raw.normalize('NFKC').replace(/[\s,、。!?：:]/gu, '')
   return (
     progressTail.test(text) ||
-    /进度|进展|状态|做到哪|什么样|多少|怎么样|什么程度|情况|第几步|什么阶段/u.test(text)
+    /进度|进展|状态|摘要|做到哪|什么样|多少|怎么样|什么程度|情况|第几步|什么阶段/u.test(text)
   )
 }
 
@@ -51,6 +62,9 @@ export function recallQuery(raw: string): Query | undefined {
       normal,
     ) &&
     (progressTail.test(normal) ||
+      /^(?:你先?退一下吧?)?(?:当前|刚才|这个|现在)的?任务(?:现在|目前)?(?:是?什么|啥)状态(?:了|呢|啊)?(?:刚才)?(?:好像|可能)?(?:(?:这个|那个)?任务(?:发|提交|选|弄)错了)?$/u.test(
+        normal,
+      ) ||
       /^(?:现在|那现在|那|目前|刚才)?(?:做成|做得|做到|做到第|进展到|进行到)(?:什么样子|什么样|怎么样|哪里|哪一步|什么程度|什么阶段|哪儿|几步)(?:了|呢|啊)?$/u.test(
         normal,
       ))

@@ -3,7 +3,7 @@
 // https://github.com/geek-old-bai/dsh-xiaozhi-dive
 
 import type * as React from 'react'
-import { callRobot } from './call-robot.ts'
+import { callRobot, callStateLabel } from './call-robot.ts'
 import type { CallView } from './dsh/official-control.ts'
 import type { LiveView } from './dsh/native-control.ts'
 
@@ -79,7 +79,7 @@ export function promptCallBar(
   floating = true,
   t: (key: string) => string = (key) => key,
 ) {
-  const state = official ? t('小智') + ' · ' + t(official.state) : t('本机实时')
+  const state = official ? t('小智') + ' · ' + callStateLabel(official.state, t) : t('本机实时')
   const hint = t(question ? '可语音回答' : '请在 DSH 手动处理')
   const accent = 'var(--dsw-alias-state-business-primary, #386ce0)'
   const danger = 'var(--dsw-alias-state-error-primary, #c44949)'

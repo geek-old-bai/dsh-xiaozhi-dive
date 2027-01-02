@@ -65,6 +65,7 @@ export class DevicePort {
   }
   #receipts?: LocalReadout
   configureReports(hooks: ReportHooks) {
+    let latest = 0
     const settings = this.#settings
     const enabled = () =>
       !this.closed &&
@@ -75,7 +76,16 @@ export class DevicePort {
       ready: () =>
         hooks.ready() && this.canReport && enabled() && !this.#raw.waking ? hooks.playback() : undefined,
       reading: hooks.reading,
-      get: async (after) => (enabled() ? this.#raw.localReport(after) : undefined),
+      // The client's inbox is FIFO and independent from automatic speech.
+      // A busy call should not play every missed receipt after a more
+      // recent task has completed. Leave those entries available to MCP.
+      get: async (after) => {
+        const serial = latest
+        if (!enabled() || serial <= after) return
+        const item = await this.#raw.localReport(serial - 1)
+        if (!enabled() || serial !== latest || item?.serial !== serial) return
+        return item
+      },
       announce: (serial) => {
         if (!enabled()) return false
         void this.#raw.notifyReceipt(serial).then((ok) => {
@@ -96,7 +106,10 @@ export class DevicePort {
     }
     this.#raw.configureReports({
       serial: (serial) => {
-        if (enabled()) reports.pending(serial)
+        if (!enabled() || !Number.isSafeInteger(serial) || serial <= latest) return
+        if (latest && !reports.playing) reports.cancel(true)
+        latest = serial
+        reports.pending(serial)
       },
       message: hooks.message,
     })
@@ -112,7 +125,8 @@ export class DevicePort {
   }
   cancelReport() {
     const playing = this.#receipts?.playing
-    this.#receipts?.cancel()
+    // A new utterance retires any queued or half synthesized local speech.
+    this.#receipts?.cancel(true)
     if (playing) return true
     if (!this.#report) return false
     this.#report.cancel()

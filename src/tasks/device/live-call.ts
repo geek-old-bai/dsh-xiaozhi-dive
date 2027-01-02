@@ -14,6 +14,7 @@ import type { AudioFormat } from '#core/device/session.ts'
 import type { BrowserEvent } from '../native.ts'
 import type { Action, Outcome, Report } from '../mcp/contract.ts'
 import type { TurnContext } from '../mcp/context.ts'
+import { recallQuery } from '../dsh/recall.ts'
 import { AudioSetupError } from '#core/audio/settings.ts'
 
 export type CallPhase = 'connecting' | 'permission' | 'ready' | 'hearing' | 'waiting' | 'speaking'
@@ -21,6 +22,8 @@ export type CallEvents = {
   live(): boolean
   context?(): TurnContext | undefined
   waitForDecision?: boolean
+  /** A filtered answer or a text-only clarification is ready for this silent turn. */
+  hasLocalReply?(): boolean
   reportNotice?(text: string): void
   interrupted?(timedOut?: boolean): void
   recovered?(): void
@@ -61,6 +64,7 @@ export class OfficialCall {
   #format?: AudioFormat
   #epoch = 0
   #timeout?: ReturnType<typeof setTimeout>
+  #localDeadline?: ReturnType<typeof setTimeout>
   #turn?: CallTurn
   #finishAck?: Promise<unknown>
   #interrupted = false
@@ -175,6 +179,9 @@ export class OfficialCall {
   }
   #state(phase: CallPhase, resume = false) {
     if (this.closed) return
+    // A device can repeat its TTS start marker while the turn is waiting
+    // for a tool. Those markers are not progress and must not renew the wait.
+    if (phase === this.#phase && (phase === 'waiting' || phase === 'speaking')) return
     clearTimeout(this.#timeout)
     this.#phase = phase
     this.#gate?.setEngaged(this.#localReading || phase === 'waiting' || phase === 'speaking')
@@ -210,6 +217,8 @@ export class OfficialCall {
   }
   #reset() {
     this.#epoch++
+    clearTimeout(this.#localDeadline)
+    this.#localDeadline = undefined
     this.#turn?.close()
     this.#turn = undefined
     this.#finishAck = undefined
@@ -217,6 +226,42 @@ export class OfficialCall {
     this.#encoder = undefined
     this.#player?.close()
     this.#player = undefined
+  }
+  #preferLocal(token: number, text: string, outcome?: Outcome) {
+    if (!this.#valid(token) || !this.#events.waitForDecision || !this.#events.hasLocalReply?.()) return
+    const clarification = outcome === 'clarify' || outcome === 'searchTerm' || outcome === 'searchAction'
+    if (
+      !clarification &&
+      !this.#events.statusQuery?.(text) &&
+      !this.#events.resultQuery?.(text) &&
+      !recallQuery(text)
+    )
+      return
+    // Clarifications deliberately suppress device output. Give an in-flight
+    // tool reply a short grace period. Real queries give Xiaozhi first choice.
+    this.#localDeadline = setTimeout(() => {
+      if (
+        !this.#valid(token) ||
+        !this.#events.hasLocalReply?.() ||
+        !this.#turn ||
+        (this.#phase !== 'waiting' && this.#phase !== 'speaking') ||
+        this.#port.closed
+      )
+        return
+      if (this.#turn.needsReceipt) this.#events.unverified?.()
+      // Release only this device turn. Preserve the binding, wake window,
+      // clarification and local playback lease. Never cancel or replay DSH.
+      this.#reset()
+      // This turn has a settled transcript. The port serializes abort before
+      // the next listen and filters old turn IDs. As after a normal drain,
+      // accept a new utterance's STT even if it precedes listen:stop.
+      this.#interrupted = false
+      const next = this.#epoch
+      void this.#port.send('abort').then((result) => {
+        if (!result.ok && this.#valid(next)) this.#error(next)
+      })
+      this.#state('ready')
+    }, clarification ? 350 : 8000)
   }
   /** Local readout uses the same echo reference as device Opus. A release
    * after an interruption must never clear the new utterance's pre-roll. */
@@ -402,7 +447,11 @@ export class OfficialCall {
       statusQuery: (text) => !!this.#events.statusQuery?.(text),
       resultQuery: (text) => !!this.#events.resultQuery?.(text),
       caption: (text) => this.#events.caption('child', text),
-      heard: (text) => this.#events.heard(text),
+      heard: async (text) => {
+        const result = await this.#events.heard(text)
+        this.#preferLocal(token, text, result)
+        return result
+      },
       report: (action, text, result) => this.#events.report(action, text, result),
       reply: async (ticket, outcome, summary) => {
         // A running desktop can retain the old host after a renderer update.

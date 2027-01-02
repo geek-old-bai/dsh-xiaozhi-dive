@@ -60,6 +60,16 @@ export function nonAction(speech: string): Hit | undefined {
   )
     return { layer: 'rule', value: chat }
   if (isHandoffQuestion(speech) || desktopDiscussion(speech)) return { layer: 'rule', value: chat }
+  if (
+    /(?:关掉|关闭|关了)/u.test(speech) &&
+    /(?:标签页|选项卡|网页|页面)/u.test(speech) &&
+    (/[?？]/u.test(speech) ||
+      /^(?:怎么|如何|为什么|请问|你能|能否|可以|如果|假如|他说|她说|比如|先别|不要|别|请勿)|(?:了吗|了没|了没有)$/u.test(
+        clean(speech),
+      )) &&
+    !/[,，、。].+/u.test(speech.trim().replace(/^(?:你好小智|小智)[,，、 ]*/u, ''))
+  )
+    return { layer: 'rule', value: chat }
   // Keep the original question marks and ability verbs. The older fallback
   // normalizes both away and could otherwise submit a capability question.
   if (
@@ -126,8 +136,23 @@ function concreteWork(input: IntentInput, fresh: boolean): Hit | undefined {
   // A pronoun only binds to an active, fresh conversational subject.
   const named = (subject: string) => {
     if (/^(?:它|它的|这个|这只)$/u.test(subject)) return fresh
-    const name = subject.replace(/^(?:刚才的|这个|这只|这辆|这张)/u, '')
+    const name = subject.replace(/^(?:刚才|刚刚)?(?:的|这个|那个|这只|这辆|这张)?/u, '')
     return !!name && !!brief.task?.includes(name)
+  }
+  // A colour may modify a repeated noun (“红苹果改成青苹果”). Both the
+  // delivered work and the two spoken references must agree on that noun.
+  const recolor =
+    /^(?:就改|把|将)?(?:刚才的?|刚刚的?)?(?:这个|那个|这只|这辆|这张)?([\p{Script=Han}]{1,10})(?:[,、 ]*把它)?(改成|换成|改为|换为)([红橙黄绿青蓝紫黑白灰粉棕]色?的?([\p{Script=Han}]{2,7}))$/u.exec(
+      text,
+    )
+  if (brief.work && recolor) {
+    const [, from, action, detail, noun] = recolor
+    const same = from === noun || from.replace(/^[红橙黄绿青蓝紫黑白灰粉棕]色?的?/u, '') === noun
+    if (
+      (same || (fresh && from === '它')) &&
+      (brief.task.includes(noun) || brief.work.includes('提到' + noun))
+    )
+      return match('edit', 'current', action, detail)
   }
   const color =
     /^(?:把|将)?([\p{L}\p{N} ]{1,18}?)(改成|换成|改为|换为|涂成|调成)((?:浅|深|淡|亮|天|草|粉|橘|湖|墨)?[红橙黄绿青蓝紫黑白灰粉棕]色)$/u.exec(

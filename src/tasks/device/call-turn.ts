@@ -19,6 +19,10 @@ const settleMs = 135
 const incompleteMs = 680
 const maxWaitForTranscript = 1250
 const trim = (s: string) => s.trim().replace(/[，。！？、,.!?;；\s]+$/u, '')
+// A partial “读一下刚才的” also sounds like a complete local replay.
+// Allow the noun to arrive before choosing between replay and a fresh lookup.
+const readLead =
+  /^(?:好的?[,， ]*)?(?:小智[,， ]*)?(?:请|帮我|给我|再){0,3}(?:读|读取|念|朗读|播报)(?:一下|下)?(?:刚才|刚刚|当前|本轮)?的?(?:任务的?)?[,，。 …]*$/u
 
 // Only a short drawing prefix without an object is safe to carry across
 // microphone turns. Never carry a control, a question or a complete request.
@@ -59,6 +63,14 @@ function claimsSubmission(s: string, verifiedStatus: boolean) {
     return true
   if (verifiedStatus) return false
   return /(?:电脑(?:小?助手)?|桌面助手|dsh).{0,12}(?:(?:已(?:经)?|刚刚)?(?:接到|收到|接收|受理|接手|开始处理)(?:了|啦|任务|请求|指令|你的)?|已经?(?:开始|执行|取消|停止|完成)|正在(?:处理|执行|操作|制作|画))/iu.test(
+    s,
+  )
+}
+
+// A declined or already accepted tool request is not evidence of a
+// malfunction. Only inspect speech on a turn that requested a DSH action.
+function claimsFailure(s: string) {
+  return /(?:电脑(?:助手)?|计算器|应用|软件|dsh)(?:那边|这边|那里|这里|好像|似乎|可能|现在|暂时|又|还|的任务|任务|请求|指令){0,5}(?:有(?:一?点|些)?问题|出(?:了|了点)?(?:问题|故障|错)|(?:提交|发送|转交|连接|操作)(?:不了|不(?:过)?去|不上|失败)|(?:没能|无法|没法|不能)(?:提交|发送|转交|连接))|(?:提交|发|转交)(?:到|给)电脑(?:那边|助手)?(?:失败|没成功|不成功)/iu.test(
     s,
   )
 }
@@ -109,7 +121,11 @@ export function mergeSpeech(before: string, incoming: string): string {
     recallQuery(first + next)
   )
     return first + incoming.trim()
-  if (recallQuery(first) && /^(?:别|不|算了|取消|打住|暂停|停)/u.test(next)) return '算了'
+  if (
+    recallQuery(first) &&
+    /^(?:还是|先|那就)?(?:别|不|算了|取消|打住|暂停|停|撤回|等一下|等等)/u.test(next)
+  )
+    return '算了'
   if (
     recallQuery(first) === 'status' &&
     recallQuery(next) === 'result' &&
@@ -201,7 +217,9 @@ export class CallTurn {
   #delivery?: Promise<Outcome | undefined>
   #query?: ReturnType<typeof recallQuery>
   #verified = false
+  #hasSummary = false
   #acceptedTask = false
+  #actionState?: Outcome
   #receiptBlocked = false
   #said = ''
   #evidence?: Int16Array
@@ -300,9 +318,17 @@ export class CallTurn {
     this.#said = (this.#said + text.normalize('NFKC').replace(/[\s,。!、]/gu, '')).slice(-260)
     if (
       this.#router.waitForDecision &&
-      !this.#acceptedTask &&
-      !this.#accepting &&
-      claimsSubmission(this.#said, this.#verified)
+      ((this.#hasSummary &&
+        /(?:没(?:有|能)?|未(?:能)?|无法|还没)(?:拿到|收到|读取到?|获取到?|找到|看到|查到|返回|提供)?(?:这次|本轮|具体的?|任务的?|结果的?|内容的?)?(?:摘要|简报)|(?:摘要|简报)(?:还|暂时)?(?:没有|没拿到|没收到|拿不到|读不了|无法读取)/u.test(
+          this.#said,
+        )) ||
+        (!this.#acceptedTask && !this.#accepting && claimsSubmission(this.#said, this.#verified)) ||
+        (!this.#query &&
+          this.#actionState &&
+          ['blocked', 'chatOnly', 'clarify', 'running', 'sending', 'complete'].includes(
+            this.#actionState,
+          ) &&
+          claimsFailure(this.#said)))
     ) {
       this.#receiptBlocked = true
       this.#buffer.length = 0
@@ -417,6 +443,7 @@ export class CallTurn {
       drawingLead(this.#text) ||
       partialCommand(this.#text) ||
       previewRequest(this.#text)?.bare ||
+      readLead.test(this.#text) ||
       taskControl(this.#text) === 'cancel' ||
       /^(?:小智[,， ]*)?(?:取消|关闭|停止|终止|结束|关掉|帮我|请|获取|查询|读取|现在)[。！!，, ]*$/u.test(
         this.#text,
@@ -496,6 +523,8 @@ export class CallTurn {
     if (!this.#valid()) return
     const summary = typeof outcome === 'string' ? undefined : outcome.summary
     const state = typeof outcome === 'string' ? outcome : outcome.outcome
+    if (action.name === 'dsh_chat' || action.name === 'dsh_steer' || action.name === 'dsh_route')
+      this.#actionState = result ?? state
     const qualifies =
       this.#query === 'status'
         ? (action.name === 'dsh_status' ||
@@ -519,7 +548,10 @@ export class CallTurn {
     if (qualifies) this.#awaiting++
     try {
       const accepted = await this.#router.reply(ticket, state, summary)
-      if (qualifies && accepted === true && this.#valid()) this.#verified = true
+      if (qualifies && accepted === true && this.#valid()) {
+        this.#verified = true
+        if (summary) this.#hasSummary = true
+      }
       if (taskAck && accepted === true && this.#valid()) {
         this.#acceptedTask = true
         this.#local = this.#receiptBlocked = false

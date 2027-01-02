@@ -11,7 +11,7 @@ import { isRecord } from '../tasks/voice-contract.ts'
 import type { EventEntry } from './api.ts'
 import { lastTurn } from './last-turn.ts'
 import { promptFacts } from './retry-context.ts'
-import { deliveredFile, productsForTurn, type ProductTurn } from './work-preview.ts'
+import { deliveredFile, productsForTurn, renderedPair, type ProductTurn } from './work-preview.ts'
 
 export type PicturePin = { end: number; latest: number; number: number }
 export type PictureWork = Pick<ProductTurn, 'files' | 'input' | 'end'> & {
@@ -19,7 +19,7 @@ export type PictureWork = Pick<ProductTurn, 'files' | 'input' | 'end'> & {
   description?: string
 }
 export type PictureEdit =
-  | { kind: 'edit'; work: PictureWork; pin: PicturePin }
+  | { kind: 'edit'; work: PictureWork; pin?: PicturePin }
   | { kind: 'choose'; work: PictureWork }
   | { kind: 'mismatch'; work: PictureWork }
 
@@ -42,7 +42,13 @@ function description(text: string, files: ProductTurn['files']) {
 // prose is a link or the previous turn ended with a fixed visual verdict.
 // Keep captions local, bounded and subject to the ordinary privacy filter.
 function caption(entries: readonly EventEntry[], work: ProductTurn, at: number) {
-  if (work.files.length !== 1) return
+  const file =
+    work.files.length === 1
+      ? work.files[0]
+      : renderedPair(work.files.map((f) => f.path))
+        ? work.files.find((f) => !/\.svg$/iu.test(f.path))
+        : undefined
+  if (!file) return
   for (let i = at + 1; i < entries.length; i++) {
     const row = entries[i],
       { seq, type, data } = row.event
@@ -53,7 +59,7 @@ function caption(entries: readonly EventEntry[], work: ProductTurn, at: number) 
       if (
         isRecord(item) &&
         typeof item.description === 'string' &&
-        deliveredFile(item.path)?.path === work.files[0].path
+        deliveredFile(item.path)?.path === file.path
       )
         return spokenSummary(item.description)
     }
@@ -100,6 +106,7 @@ export function pictureWork(entries: readonly EventEntry[]): PictureWork | undef
 // This closed vocabulary is a hint, never an inventory of permitted objects.
 // Objects outside it can still match the user's words against local prose.
 const topics: [string, RegExp][] = [
+  ['苹果', /苹果(?!电脑|手机|浏览器|公司|系统)/u],
   ['杯子', /杯[子身口底把柄盖壁沿垫]|[水茶瓷纸酒咖啡马克玻璃]杯/u],
   ['汽车', /小车|汽车|车[子轮灯窗门身顶头尾]/u],
   ['房子', /房子|小屋|房屋|屋顶/u],
@@ -113,9 +120,9 @@ const subjects = (value: string) => topics.filter(([, match]) => match.test(valu
 export function pictureHint(work: PictureWork) {
   const names = subjects(work.description ?? '')
   return (
-    '已交付' +
-    work.files.length +
-    '张图片' +
+    (renderedPair(work.files.map((f) => f.path))
+      ? '已交付1张图片，有预览和源文件'
+      : '已交付' + work.files.length + '张图片') +
     (names.length ? '，图片说明提到' + names.join('、') : '') +
     '。'
   )
@@ -171,13 +178,7 @@ export function editTarget(
   if (work.files.length === 1) return choosePicture(work, 1)
   // A rendered preview and its same-location vector source form one work.
   // Keep the whole pair for DSH instead of pinning one arbitrary format.
-  if (
-    work.files.length === 2 &&
-    work.files.some((f) => /\.svg$/iu.test(f.path)) &&
-    work.files.some((f) => /\.(?:png|webp|jpe?g)$/iu.test(f.path)) &&
-    new Set(work.files.map((f) => f.path.replace(/\.[a-z0-9]+$/iu, ''))).size === 1
-  )
-    return
+  if (renderedPair(work.files.map((f) => f.path))) return { kind: 'edit', work }
   return { kind: 'choose', work }
 }
 
@@ -259,7 +260,8 @@ export function pictureEdit(
     !/^(?:(?:请|帮我|再|继续|稍微|给我)){0,4}(?:改成|换成|改为|改一下|调成|缩小|放大|修正一下)/u.test(text)
   )
     return
-  if (work.files.length > 1 && !number) return { kind: 'choose', work }
+  if (work.files.length > 1 && !number)
+    return renderedPair(work.files.map((f) => f.path)) ? { kind: 'edit', work } : { kind: 'choose', work }
   return choosePicture(work, number || 1)
 }
 

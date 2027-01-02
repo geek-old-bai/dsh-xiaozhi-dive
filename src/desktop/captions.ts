@@ -6,7 +6,7 @@ import type { CallView } from '../dsh/official-control.ts'
 
 // Only render call text in DSH. The always-on-top helper receives no captions.
 export function captionRows(
-  view?: Pick<CallView, 'me' | 'reply' | 'localReply' | 'excerpt' | 'phase' | 'state'>,
+  view?: Pick<CallView, 'me' | 'reply' | 'localReply' | 'excerpt' | 'phase' | 'state' | 'completion'>,
 ) {
   const rows: { speaker: '我' | '小智' | 'DSH'; text: string }[] = []
   if (!view || view.state === '已暂停收音' || view.phase === 'connecting' || view.phase === 'permission')
@@ -15,8 +15,15 @@ export function captionRows(
   const reply = view.reply.trim()
   if (me) rows.push({ speaker: '我', text: me })
   if (reply) rows.push({ speaker: '小智', text: reply })
-  else if (view.localReply) rows.push({ speaker: 'DSH', text: view.localReply })
-  else if (view.excerpt?.reading) rows.push({ speaker: 'DSH', text: view.excerpt.text })
+  if (view.completion && view.phase === 'ready') {
+    if (!reply.includes(view.completion)) rows.push({ speaker: 'DSH', text: view.completion })
+  } else if (!reply && view.localReply) rows.push({ speaker: 'DSH', text: view.localReply })
+  else if (
+    view.excerpt &&
+    (!reply || (view.excerpt.shared && !reply.includes(view.excerpt.text))) &&
+    (view.excerpt.reading || view.phase === 'ready' || view.phase === 'waiting')
+  )
+    rows.push({ speaker: 'DSH', text: view.excerpt.text })
   return rows
 }
 

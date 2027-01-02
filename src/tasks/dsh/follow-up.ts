@@ -61,6 +61,9 @@ export function previewRequest(raw: string, choosing = false): PreviewRequest | 
   )
     return
   const clean = s.replace(endWords, '')
+  // An unqualified program name launches the app. “刚才的 Excel”,
+  // “预览 Word” and an ordinal still select a delivered document.
+  if (/^(?:打开(?:一下|下)?(?:Word|Excel)|(?:把|将)?(?:Word|Excel)打开)$/iu.test(clean)) return
   const verb = clean.match(verbs)?.[0]
   let body = verb ? clean.slice(verb.length) : undefined
   if (!verb) {

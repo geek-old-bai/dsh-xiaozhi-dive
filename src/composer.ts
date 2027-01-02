@@ -12,7 +12,7 @@ import {
   type PromptSeat,
 } from './call-surface.ts'
 import { simpleQuestion } from './dsh/dialogue.ts'
-import { callRobot } from './call-robot.ts'
+import { callRobot, callStateLabel } from './call-robot.ts'
 import { attachCallPosition } from './call-position.ts'
 import type { CallView } from './dsh/official-control.ts'
 import { sessionPhones } from './dsh/session-phone.ts'
@@ -717,7 +717,7 @@ export function composerEntry(
                 h(
                   'span',
                   { style: { display: 'block', fontSize: 12, fontWeight: 500, color: accent } },
-                  t(official.state),
+                  callStateLabel(official.state, t),
                 ),
               ),
             ),

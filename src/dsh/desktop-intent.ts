@@ -5,13 +5,18 @@
 import { vetoAutomatic } from '../tasks/dsh/handoff.ts'
 import { sensitive } from '../tasks/dsh/summary.ts'
 import { parseBatch } from './control-request.ts'
+import { appOpening, appOperation, type AppAction } from './app-context.ts'
 import type { ControlBatch } from './control-program.ts'
 import { page, reviewLead, search, searchTopicGuard } from './search-safety.ts'
 export { page, search }
 
 type Move = 'up' | 'down' | 'back' | 'top'
 export type DesktopIntent = {
-  kind: 'open' | 'search' | 'navigate' | 'sequence'
+  kind: 'open' | 'search' | 'navigate' | 'sequence' | 'closeTab' | 'application'
+  action?: AppAction
+  play?: boolean
+  tabScope?: 'unspecified' | 'recent' | 'current' | 'named'
+  browser?: string
   target?: string
   query?: string
   resultIndex?: number
@@ -114,7 +119,10 @@ export function requestBody(text: string, keepComputer = false) {
     .trim()
     .replace(/[。.!]$/u, '')
     .replace(/ +/gu, ' ')
-    .replace(/^(?:(?:你好小智|小智|嗯+|呃+|那个|好的|现在|接下来|来|xiaozhi\b)[,、 ]*){0,4}/iu, '')
+    .replace(
+      /^(?:(?:你好小智|小智|嗯+|呃+|那个|好的|好(?=[,、 ])|现在|接下来|来|xiaozhi\b)[,、 ]*){0,4}/iu,
+      '',
+    )
   // Questions about capability ("能不能打开") are different from a
   // request to help ("能不能帮我打开").
   const polite = /^(?:你)?(?:能不能|可不可以|可以|能否|能) *(?:帮我|替我|给我) */u.exec(value)
@@ -132,7 +140,10 @@ export function requestBody(text: string, keepComputer = false) {
       // every clause for validation and leave the original DSH prompt intact.
       .replace(/。(?= *(?:(?:然后|接着|再) *)?(?:搜|查找|查一下|查一查))/gu, ',')
       .replace(/(搜索一下|搜索|搜一下|搜一搜|搜)。/gu, '$1,')
-      .replace(/^在 *(?:我的?|这台)? *(?:Mac(?:Book)?|电脑|Windows) *上[,、 ]*(?:帮我)? */iu, keepComputer ? '$&' : '')
+      .replace(
+        /^在 *(?:我的?|这台)? *(?:Mac(?:Book)?|电脑|Windows) *上[,、 ]*(?:帮我)? */iu,
+        keepComputer ? '$&' : '',
+      )
       .replace(/^先(?=打开|启动|调出|访问|切到|切换到)/u, '')
   )
 }
@@ -179,6 +190,8 @@ function reviewPages(text: string) {
 }
 
 function resultNumber(action: string, allowShort: boolean) {
+  if (allowShort && /^播放/u.test(action))
+    action = action.replace(/^播放/u, '打开').replace(/(个|条)视频$/u, '$1')
   const match =
     /^(?:点一下|点开|点击|点|打开|进入) *第 *([一二两三四五六七八九十1-9]|10) *(?:个|条|项) *((?:搜索)?结果)?$/u.exec(
       action,
@@ -195,6 +208,23 @@ export function shortResult(text: string) {
 export function vaguePageTarget(text: string) {
   return /^(?:回到上一个|(?:点击|点一下|点开|点)(?:左边|右边|上面|下面)?(?:那个|这个))$/u.test(
     requestBody(text),
+  )
+}
+
+export function vagueClose(text: string) {
+  return /^(?:(?:关掉|关闭|关了)(?:它|这个|那个)|(?:把|将)?(?:它|这个|那个)(?:关掉|关了|关闭))(?:吧|呀)?$/u.test(
+    requestBody(text).replaceAll(' ', ''),
+  )
+}
+
+// “今天热度最高的视频” is a selection criterion. Finding a result
+// requires inspecting the site's ranking, not typing that entire phrase.
+export function rankedSearch(query?: string) {
+  return (
+    !!query &&
+    /(?:热度|人气|播放量?|点赞数?|评论数?|收藏数?)(?:排名)?(?:最高|最多|第一)|最(?:热门|热|火|受欢迎)的?(?:视频|笔记|短剧|作品)|(?:今天|今日|本周|本月)(?:的)?(?:热榜|热搜|排行榜)/u.test(
+      query,
+    )
   )
 }
 
@@ -240,13 +270,57 @@ function relativeRequest(text: string, hasPage: boolean): DesktopIntent | undefi
   }
 }
 
+const tabBrowser =
+  /^(浏览器|谷歌浏览器|火狐浏览器|苹果浏览器|GoogleChrome|Chrome|Safari|Edge|Firefox)(?:里的?|的)?/iu
+
+// The shared site list includes browsers. A browser alone cannot identify a tab.
+export function tabSite(name: string) {
+  return page.test(name) && !tabBrowser.test(name.replaceAll(' ', ''))
+}
+
+// A missing qualifier is a clarification request, never implicit "current".
+function closeTab(body: string, via?: string): DesktopIntent | undefined {
+  const text = body
+    .replaceAll(' ', '')
+    .replace(/^(?:再|然后|接着|先|不是暂停(?:播放)?[,]?是(?:要)?|我是说)[,、]?/u, '')
+  const direct = /^(?:关闭|关掉|关了|关)(?:一下)?(.+?)(?:吧|呀|啊)?$/u.exec(text)
+  const inverted = /^(?:把|将)?(.+?)(?:给我|帮我|给)?(?:关闭|关掉|关上|关)(?:一下|了)?(?:吧|呀|啊)?$/u.exec(
+    text,
+  )
+  const target = direct?.[1] ?? inverted?.[1]
+  if (!target) return
+  const prefix = tabBrowser.exec(target)
+  const browser = via ?? prefix?.[1].replace(/^GoogleChrome$/iu, 'Google Chrome')
+  const object = target.slice(prefix?.[0].length ?? 0)
+  const close = (tabScope: NonNullable<DesktopIntent['tabScope']>): DesktopIntent => ({
+    kind: 'closeTab',
+    tabScope,
+    ...(browser ? { browser } : {}),
+  })
+  const named = /^(.+?)的?(?:标签页面?|网页|页面|选项卡)$/u.exec(object)
+  if (named && tabSite(named[1])) return close('named')
+  const match =
+    /^(当前的?|(?:刚才|刚刚)(?:打开|播放|操作)?的?(?:[这那]个)?|[这那](?:一?个)?(?:打开的|播放的|操作的)?)?(?:浏览器的?)?(标签页面?|网页|页面|选项卡)$/u.exec(
+      object,
+    )
+  if (!match) return
+  if (!match[1]) return close('unspecified')
+  return close(match[1].startsWith('当前') ? 'current' : 'recent')
+}
+
 export function desktopIntent(text: string, searchContext = false): DesktopIntent | undefined {
   if (!text || text.length > 120 || /[\p{C}\p{Zl}\p{Zp}]/u.test(text) || vetoAutomatic(text)) return
   let body = requestBody(text)
   if (searchContext) {
     const resultIndex = resultNumber(body, true)
-    if (resultIndex) return { kind: 'navigate', resultIndex }
+    if (resultIndex)
+      return { kind: 'navigate', resultIndex, ...(/^播放/u.test(body) ? { play: true } : {}) }
   }
+  const original = requestBody(text, true)
+  const operation = appOperation(original) ?? (original !== body ? appOperation(body) : undefined)
+  if (operation) return operation
+  const openingApp = appOpening(body)
+  if (openingApp) return { kind: 'open', target: openingApp }
   const batch = parseBatch(body)
   if (batch) return { kind: 'sequence', target: batch.app, batch }
   if (!body || /[^\p{Script=Han}a-z0-9 ,、]/iu.test(body)) return
@@ -260,6 +334,8 @@ export function desktopIntent(text: string, searchContext = false): DesktopInten
       return readingRequest(query, via[1])
     }
   }
+  const close = closeTab(body, via?.[1])
+  if (close) return close
   // Both word orders use the same target and suffix checks. These changes
   // are for matching only. The original text is the only DSH payload.
   const inverted =
@@ -273,6 +349,12 @@ export function desktopIntent(text: string, searchContext = false): DesktopInten
 
   const here = /^在 *当前(?:的)?(?:页面|网页|浏览器)(?:上|里|中)?[,、 ]*/u.exec(body)
   if (here) return relativeRequest(body.slice(here[0].length), true)
+  const recent = /^在刚才的(.{1,20}?)网页(?:上)? */u.exec(body)
+  if (recent && tabSite(recent[1])) {
+    const request = relativeRequest(body.slice(recent[0].length), true)
+    if (request?.query) return { ...request, target: recent[1] }
+    return
+  }
   const english = /^search +(.+?) for (.+)$/iu.exec(body)
   const site = english ? { target: english[1], query: english[2] } : siteSearch(body)
   if (site && page.test(site.target)) return readingRequest(site.query, site.target)
@@ -317,6 +399,8 @@ export function desktopIntent(text: string, searchContext = false): DesktopInten
   }
   if (!web) return
   const lookup = extra.replace(/^(?:在里面|在里边|在站内|在上面|在这里) */u, '')
+  const findRanking = /^找?找到 *(.+)$/u.exec(lookup)
+  if (findRanking && rankedSearch(findRanking[1])) return readingRequest(findRanking[1], target)
   const query = search.exec(lookup)
   if (query) {
     const value = lookup.slice(query[0].length)

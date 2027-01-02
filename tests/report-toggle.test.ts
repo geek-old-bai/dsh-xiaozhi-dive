@@ -159,6 +159,70 @@ test('client reporting can be muted during a connected call without disconnectin
   assert.deepEqual(connects, [true, false, true, true, true])
 })
 
+test('通话只自动播放最新回执，插话及晚到的旧请求不补播也不消费未读队列', async (t) => {
+  storage(t)
+  taskReports.delivery('xiaozhi', 'official')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const reads: number[] = [],
+    spoken: number[] = []
+  let notify!: (serial: number) => void
+  let resolve!: () => void
+  const delayed = new Promise<void>((done) => (resolve = done))
+  const api = bindClient(
+    {
+      version: '0.6.9',
+      revision: '0.6.0',
+      taskReports,
+      createPort: () => ({
+        reporting: true,
+        configureReports(hooks: { serial(serial: number): void }) {
+          notify = hooks.serial
+        },
+        async localReport(after: number) {
+          reads.push(after)
+          if (after === 3) await delayed
+          return { serial: after + 1, text: '本轮已完成。' }
+        },
+        async notifyReceipt(serial: number) {
+          spoken.push(serial)
+          return true
+        },
+        disconnect: async () => {},
+      }),
+    } as unknown as Client,
+    new AbortController().signal,
+  )
+  const port = api.createPort(() => {})
+  Object.defineProperty(port, 'canReport', { get: () => true })
+  const player = {} as NonNullable<ReturnType<Parameters<typeof port.configureReports>[0]['playback']>>
+  port.configureReports({ ready: () => true, playback: () => player, reading: () => {} })
+  const tick = async () => {
+    t.mock.timers.tick(800)
+    await new Promise<void>((done) => setImmediate(done))
+  }
+  notify(1)
+  notify(2)
+  notify(3)
+  notify(2)
+  await tick()
+  assert.deepEqual(reads, [2])
+  assert.deepEqual(spoken, [3])
+  notify(4)
+  await tick()
+  notify(5)
+  resolve()
+  await tick()
+  assert.deepEqual(spoken, [3, 5])
+  notify(6)
+  port.cancelReport()
+  await tick()
+  notify(7)
+  await tick()
+  assert.deepEqual(reads, [2, 3, 4, 6])
+  assert.deepEqual(spoken, [3, 5, 7])
+  await port.disconnect()
+})
+
 test('muting the injected service cancels queued local readouts across plugin bundles', async (t) => {
   storage(t)
   type Mode = ReturnType<typeof taskReports.mode>
@@ -267,7 +331,10 @@ test('a live composer shows progress, mutes custom prompts and still answers dir
     callCurrent(api: CallEvents) {
       events = api
       return {
-        reports: true, canReport: true, start: () => api.state('ready'), close() {},
+        reports: true,
+        canReport: true,
+        start: () => api.state('ready'),
+        close() {},
         holdForReading: () => async () => {},
       }
     },

@@ -5,6 +5,7 @@
 import { isRecord } from '../tasks/voice-contract.ts'
 
 export const openTool = 'xiaozhi_dive_open_app'
+export const openVerified = '已核实指定应用有可见窗口。未向窗口发送输入。'
 export const batchTool = 'xiaozhi_dive_control_batch'
 type LocalAction = typeof openTool | typeof batchTool
 export type LoopRequest = {

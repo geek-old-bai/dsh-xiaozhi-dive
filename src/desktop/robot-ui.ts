@@ -6,7 +6,7 @@ import type * as React from 'react'
 import type { ClientLocale } from '#client-ui'
 import type { createPreferences } from '../preferences.ts'
 import type { CreatePortal } from '../call-surface.ts'
-import { callRobot } from '../call-robot.ts'
+import { callRobot, callStateLabel } from '../call-robot.ts'
 import { translation } from '../localization.ts'
 import { preferencePrefix } from '../settings-storage.ts'
 import { desktopLabels } from './labels.ts'
@@ -250,7 +250,7 @@ export function desktopControls(react: typeof React, options: Options) {
               : pose === 'speaking'
                 ? 'speaking'
                 : 'listening'
-    const label = t(permission ? '请在 DSH 确认' : (view?.state ?? '未连接'))
+    const label = permission ? t('请在 DSH 确认') : callStateLabel(view?.state ?? '未连接', t)
     const action = t(view?.wakeNow ? '点按唤醒' : interrupt ? '打断' : view ? '小智机器人' : '小智通话')
     const enabled = !permission && (!view || !!view.wakeNow || !!interrupt)
     const end = t('挂断')

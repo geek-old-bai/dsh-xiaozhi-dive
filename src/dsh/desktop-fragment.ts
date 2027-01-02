@@ -26,7 +26,8 @@ function slot(raw: string) {
   if (opening) {
     const rest = action.slice(opening[0].length)
     if (!rest) return 'lead'
-    const follow = /^(.+?) *(?:[,、] *)?(?:然后|接着|再|并)? *(搜.*|查找|查一下|查一查|找一下|找一找|找)$/u.exec(rest)
+    const follow =
+      /^(.+?) *(?:[,、] *)?(?:然后|接着|再|并)? *(搜.*|查找|查一下|查一查|找一下|找一找|找)$/u.exec(rest)
     if (follow && page.test(follow[1]) && search.exec(follow[2])?.[0] === follow[2]) return 'lead'
     return 'other'
   }
@@ -36,6 +37,17 @@ function slot(raw: string) {
 
 export function desktopLead(raw: string) {
   return slot(raw) === 'lead'
+}
+
+// A named calculator can pause before the expression or after an operator.
+// Keep these fragments inside one microphone turn. In particular they are
+// never a cross-turn desktopLead and cannot supply an app for a later number.
+function calculationPart(raw: string) {
+  if (raw.length > 120 || /[?？\p{C}]/u.test(raw)) return false
+  const body = requestBody(stem(raw)).replaceAll(' ', '')
+  return /^(?:用|使用|在|通过)(?:(?:电脑|系统)(?:上)?的?)?(?:刚才(?:打开)?的)?(?:计算器|Calculator)(?:上面?|里面?|中)?[,、]?(?:帮我|给我|替我)?(?:再)?(?:算算|计算|算|输入)?(?:一下|下)?(?:[负-]?[0-9零〇一二两三四五六七八九十百千点.]{1,9}(?:加上?|减去?|乘以?|除以?|[+×÷*x-])?)?$/iu.test(
+    body,
+  )
 }
 
 // The first apparently complete caption can still be a site name or the
@@ -55,6 +67,7 @@ function inspectCaption(text: string) {
           : 135
     return { state: 'ready', ms } as const
   }
+  if (calculationPart(body)) return { state: 'other', ms: 680 } as const
   if (state) return { state, ms: 135 } as const
 }
 
@@ -127,6 +140,12 @@ export function joinDesktop(before: string, incoming: string, fromPanel = false)
   const first = stem(before)
   const raw = incoming.trim()
   const next = stem(raw)
+  if (calculationPart(payload(first)) || desktopRequest(payload(first))?.action === 'calculate') {
+    if (!next || first.endsWith(next)) return before
+    const whole = raw.startsWith(first) ? raw : first + raw.replace(/^[，,、。….\s]+/u, '')
+    const body = payload(whole)
+    return desktopRequest(body)?.action === 'calculate' || calculationPart(body) ? whole : ''
+  }
   if (searchGuard(raw) || (/[?？]/u.test(raw) && !desktopRequest(raw))) return ''
   if (!next || next.replace(/…+/gu, '') === first || first.endsWith(next)) return before
   const cumulative = raw.startsWith(first)

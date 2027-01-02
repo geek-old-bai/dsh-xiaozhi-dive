@@ -33,6 +33,19 @@ const types = new Map<string, Product['kind']>()
 for (const [kind, exts] of Object.entries(extensions))
   for (const ext of exts) types.set(ext, kind as Product['kind'])
 
+// One vector work is often delivered alongside a raster preview. Compare
+// full normalized paths, including the directory and exact stem case. Keep
+// the original two entries for an explicit ordinal or preview selection.
+export function renderedPair(paths: readonly string[]) {
+  if (paths.length !== 2) return false
+  const source = paths.find((path) => /\.svg$/iu.test(path))
+  const image = paths.find((path) => /\.(?:png|webp|jpe?g)$/iu.test(path))
+  if (!source || !image) return false
+  const base = source.slice(0, -4)
+  const stem = image.slice(0, image.lastIndexOf('.'))
+  return !!base && !base.endsWith('/') && (stem === base || stem === base + '-preview')
+}
+
 /** Only DSH's declared files and successful native file mutation receipts
  * qualify. Do not parse prose, markup, command strings or cloud arguments. */
 export function deliveredFile(path: unknown): Product | undefined {

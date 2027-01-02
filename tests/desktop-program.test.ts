@@ -294,3 +294,47 @@ test('界面刷新、方向不符、授权撤回或执行结果不明时不谎�
     assert.equal(f.writes.length, 1)
   }
 })
+
+test('关闭标签页仍由 DSH 核对上下文，不生成关闭窗口或按键脚本', () => {
+  const { start, agent } = batchHarness()
+  assert.equal(start('关闭这个标签页面', agent, 'untagged'), undefined)
+  const follow = start('关闭这个标签页面')!.content[0].text
+  assert.match(follow, /上轮的实际操作回执/)
+  assert.match(follow, /不能关闭窗口/)
+  assert.match(follow, /确已消失/)
+  assert.match(start('关闭当前标签页')!.content[0].text, /当前前台浏览器/)
+  assert.equal(start('关闭标签页'), undefined)
+  const named = start('关闭抖音的标签页')!.content[0].text
+  assert.match(named, /站点地址核实唯一匹配/)
+  assert.match(named, /不新开网页/)
+  assert.match(named, /不能关闭窗口/)
+})
+
+test('查找当天最热视频需要核实榜单，不能拼成字面搜索词', () => {
+  const { start } = batchHarness()
+  for (const raw of [
+    '打开小红书，找找到热度最高的今天的视频。',
+    '在浏览器打开小红书，找到今天热度最高的视频。',
+    '打开抖音，搜今天播放量最高的短剧',
+  ]) {
+    const advice = start(raw)!.content[0].text
+    assert.match(advice, /排名依据/)
+    assert.doesNotMatch(advice, /按原词搜索/)
+    if (raw.includes('小红书')) assert.match(advice, /跳到国际版.*停止/u)
+  }
+  assert.match(start('在抖音搜索短剧')!.content[0].text, /按原词搜索/)
+})
+
+test('显式应用和连续操作由 DSH 核对窗口、输入边界和可见结果', () => {
+  const { start, agent } = batchHarness()
+  const calc = '在计算器上算57乘57等于多少？'
+  assert.equal(start(calc, agent, 'untagged'), undefined)
+  const advice = start(calc)!.content[0].text
+  assert.match(advice, /唯一目标窗口/)
+  assert.match(advice, /读取显示值/)
+  assert.match(advice, /不能用口算/)
+  assert.match(start('在刚才的记事本里写一句你好')!.content[0].text, /不要覆盖选区/)
+  assert.match(start('在刚才的Excel里把第一列求和')!.content[0].text, /不要覆盖单元格/)
+  assert.match(start('在刚才的抖音网页搜索AI短剧')!.content[0].text, /同一标签页/)
+  assert.match(start('播放第一个')!.content[0].text, /已开始播放/)
+})

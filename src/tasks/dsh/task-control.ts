@@ -36,6 +36,26 @@ const status =
 const statusAndSummary =
   /^(?:(?:状态|进度|进展)(?:以及|还有|和|及|与|跟)?(?:任务|结果|进展|进度)?摘要|摘要(?:和|及|与|跟)?(?:状态|进度|进展))(?:是什么|呢|吧|谢谢)?$/u
 const summary = /^(?:最新的?|结果)?摘要(?:是什么|呢|吧|谢谢)?$/u
+// A speaker can repeat the same question with a second noun. Match both
+// clauses in full. A trailing “摘要是什么” alone cannot override a refusal.
+const currentReceipt =
+  /^(?:好的?)?(?:当前|这次|本轮|刚才|现在)的?(?:任务的?)?(?:(?:结果|状态|进展)(?:是什么|是啥|怎么样了?|呢)?(?:和|还有|以及)?摘要|摘要(?:是什么|是啥|呢)?(?:和|还有|以及)?(?:结果|状态|进展))(?:是什么|是啥|怎么样了?|呢|读一下|读给我听)?$/u
+// ASR often inserts fillers before a read request, or places the verb at
+// the end. A pronoun without a named receipt never grants MCP disclosure.
+const receipt =
+  '(?:刚才|刚刚|上一次|上轮|上一轮|当前|这次|本轮|最后|最新)(?:的)?(?:那条|那个|这条|这个|那份)?(?:任务|回答|回复|回执)?的?(?:摘要|简要结果|简短总结|总结|结果|回执)(?:和(?:结果|摘要))?'
+const repeatVerb =
+  '(?:你)?(?:再)?(?:给我|帮我|为我)?(?:再)?(?:说|念|读|讲|读出|读取|朗读|播报|复述)(?:一下|下|一遍|一次|出来)?'
+const readReceipt = new RegExp(
+  '^(?:' +
+    repeatVerb +
+    receipt +
+    '|(?:把|将)?' +
+    receipt +
+    repeatVerb +
+    ')(?:给我听|给我|好吗|可以吗|吧|啊|呀)?$',
+  'u',
+)
 const running =
   /^(?:还在(?:运行|执行|做|处理|跑)|(?:做到|进行到|执行到|到)(?:哪|哪儿|哪里|哪一步|什么阶段)|(?:完成|做完|结束|处理完|跑完|停下|停止|取消)(?:了没|没有|了吗|了没有)|怎么样)(?:了|呢|啊|吗|呀|啦){0,2}$/u
 
@@ -58,6 +78,17 @@ export function taskControl(raw: string): 'status' | 'result' | 'cancel' | undef
     .replace(/^(?:让|请|叫|用)?DSH(?:的)?/u, '')
     .replace(polite, '')
     .replace(/^那就/u, '')
+  // Strip a spoken acknowledgement only when reading. Never do this for
+  // cancellation or let the last question erase an earlier instruction.
+  const reading = body.replace(/^(?:好的?|我没听清|我没听到)/u, '').replace(polite, '')
+  if (currentReceipt.test(reading.replace(/[。!?]/gu, ''))) return 'status'
+  if (
+    readReceipt.test(reading) ||
+    /^(?:当前|刚才|刚刚|本轮|这次)的?(?:任务的?)?(?:计算)?(?:结果|摘要)(?:是什么|是啥|是多少|呢)(?:呀|啊|呢)?$/u.test(
+      reading,
+    )
+  )
+    return 'result'
   if (!uncertainControl(raw) && !/能不能|可以帮我/u.test(normalized) && stopRequest.test(body))
     return 'cancel'
   // Read-only requests allow a spoken filler or a missing syllable in

@@ -410,6 +410,25 @@ test('Mac · AXHeading 中的标题链接可独立证明结果，导航内的同
   }
 })
 
+test('已运行浏览器只有隐藏窗口时原样交回 DSH，不派发快捷操作', async () => {
+  for (const raw of [
+    '打开小红书，找找到热度最高的今天的视频。',
+    '在浏览器打开小红书，找到今天热度最高的视频。',
+  ]) {
+    const intent = desktopRequest(raw)
+    assert.ok(intent)
+    assert.equal(siteRequest(intent, raw), undefined)
+  }
+  const { s, run } = fixture(home, true)
+  s.windows = Array.from({ length: 9 }, (_, i) => ({
+    ...s.windows[0],
+    windowId: String(i),
+    isOnScreen: false,
+  }))
+  assert.equal(await run(), 'XZSITE_unsupported_END')
+  assert.deepEqual(s.writes, [])
+})
+
 test('Mac 必须向地址栏元素发送 AXConfirm，绝不调用应用级按键', async () => {
   for (const confirmed of [false, true]) {
     const { s, run } = fixture(home, true)
@@ -441,7 +460,8 @@ test('新标签未出现、地址栏已有输入、焦点移动、切窗或撤�
       if (mode === 'old') s.opened = false
       if (mode === 'draft') s.current = 'other'
       if (mode === 'form')
-        s.change = (t) => t.replace('[6] Edit focused', '[6] Edit').replace('[10] Edit', '[10] Edit focused')
+        s.change = (t) =>
+          t.replace('[6] Edit focused', '[6] Edit').replace('[10] Edit', '[10] Edit focused')
       if (mode === 'changed') s.windows[0].windowId = 'other'
       if (mode === 'lock') s.lock = true
       if (mode === 'gone') s.change = (t) => t.replace('Address and search bar', 'Other')
@@ -463,6 +483,17 @@ test('写值后须回读 URL、焦点与地址栏 ID；动作异常不给模型�
     assert.equal(s.writes.length, 2)
   }
 })
+test('国内小红书被重定向到国际站时说明实际限制，拒绝近似地址，不重试', async () => {
+  for (const host of ['www.rednote.com', 'rednote.com', 'rednote.com.invalid']) {
+    const { s, run } = fixture(home, true)
+    s.afterKey = () => {
+      s.current = 'https://' + host + '/explore'
+    }
+    assert.equal(await run(), host.endsWith('invalid') ? 'XZSITE_changed_END' : 'XZSITE_international_END')
+    assert.equal(s.writes.length, 3)
+  }
+})
+
 test('拒绝把重定向、登录、查询词不符和空结果当作结果列表', async () => {
   for (const mode of ['login', 'redirect', 'wrong', 'empty', 'pending', 'plain', 'navigation']) {
     const { s, run } = fixture(searches[1])

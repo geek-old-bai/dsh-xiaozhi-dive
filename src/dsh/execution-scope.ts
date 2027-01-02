@@ -5,6 +5,8 @@
 import { assistantName, vetoAutomatic } from '../tasks/dsh/handoff.ts'
 import { sensitive } from '../tasks/dsh/summary.ts'
 import { desktopIntent, requestBody } from './desktop-intent.ts'
+import { assistantCalculation } from './app-context.ts'
+import { desktopRequest } from './desktop-request.ts'
 
 // A computer reference is evidence for classification, never permission to
 // execute. Keep the original transcript intact for the normal DSH checks.
@@ -107,7 +109,11 @@ function directedOperation(body: string) {
     const tail = rest.slice(i)
     const request = tail.replace(/^(?:上面?|里面?|中)?[,、]?(?:然后|再|来|去)?(?:帮我|给我)?/u, '')
     const media = mediaAction.test(request)
-    if (!action.test(request) && !standalone.test(request) && !media) continue
+    const playback =
+      /^(?:关闭|关掉|暂停|继续播放)(?:这首|这个|当前的?|正在播放的)?(?:歌|歌曲|音乐|视频|音频)(?:吧|一下)?$/u.test(
+        request,
+      )
+    if (!action.test(request) && !standalone.test(request) && !media && !playback) continue
     if (destination.test(name) && !/手机|平板/u.test(name)) return true
     // Unknown application names need additional evidence, e.g. an in-app
     // location or a software-specific operation. A language is not an app.
@@ -126,6 +132,8 @@ function directedOperation(body: string) {
 export function executionScope(raw: string): Scope | undefined {
   if (!raw || raw.length > 480) return
   if (declinesComputer(raw)) return 'assistant'
+  if (desktopRequest(raw)?.kind === 'application') return 'computer'
+  if (assistantCalculation(requestBody(raw, true))) return 'assistant'
   const normalized = raw.normalize('NFKC').replace(/《[^》]*》|“[^”]*”|「[^」]*」|"[^"]*"/gu, '引用')
   const whole = requestBody(normalized, true).replace(/\s/gu, '')
   // A scoped exclusion is only actionable with a complete positive alternative.

@@ -5,7 +5,8 @@
 import { isRecord } from '../tasks/voice-contract.ts'
 import type { EventEntry, SessionEvent } from './api.ts'
 import { batchEvidence } from './batch-receipt.ts'
-import { batchTool } from './desktop-plan.ts'
+import { batchTool, openTool, openVerified } from './desktop-plan.ts'
+import { appId, type AppId } from './app-context.ts'
 
 // Some existing local histories have only the call id. In a numbered DSH
 // turn, an id can be reused by another turn or step.
@@ -61,11 +62,64 @@ export function toolCall(data: Record<string, unknown>) {
   const computer =
     name === 'cua' ||
     name === 'cua_run_code' ||
-    name === 'xiaozhi_dive_open_app' ||
+    name === openTool ||
     name === batchTool ||
     name === 'xiaozhi_dive_scroll' ||
     name === 'skydive_scroll'
   return { name, id, computer }
+}
+
+// Use only native window metadata from a matching DSH computer operation.
+// Never promote a model's description, a page title or text on the page.
+// false means that an observation invalidated the previous window.
+export type WindowObservation = { kind: 'browser'; key: string } | { kind: AppId }
+export function windowObservation(data: Record<string, unknown>): WindowObservation | false | undefined {
+  const args = data.arguments
+  if (data.name !== 'cua' || !isRecord(args) || args.method !== 'getState') return
+  const params = args.params
+  if (
+    data.isError !== false ||
+    !isRecord(params) ||
+    !nonempty(params.appHandle) ||
+    !nonempty(params.windowId) ||
+    !Array.isArray(data.content) ||
+    data.content.length !== 1
+  )
+    return false
+  const part = data.content[0]
+  if (!isRecord(part) || part.type !== 'text' || !nonempty(part.text) || part.text.length > 1_000_000)
+    return false
+  try {
+    const state: unknown = JSON.parse(part.text)
+    if (
+      !isRecord(state) ||
+      state.appHandle !== params.appHandle ||
+      state.windowId !== params.windowId ||
+      state.focusedWindowId !== state.windowId ||
+      !Array.isArray(state.windows)
+    )
+      return false
+    const matches = state.windows.filter((w) => isRecord(w) && w.windowId === state.windowId)
+    const win = matches[0]
+    if (
+      matches.length !== 1 ||
+      !isRecord(win) ||
+      win.isOnScreen !== true ||
+      win.onCurrentSpace === false ||
+      !nonempty(win.appName)
+    )
+      return false
+    if (
+      /^(?:(?:Google )?Chrome|(?:Microsoft )?Edge|msedge|Safari|(?:Mozilla )?Firefox)(?:\.exe)?$/iu.test(
+        win.appName,
+      )
+    )
+      return { kind: 'browser', key: JSON.stringify([win.appName, state.windowId]) }
+    const kind = appId(win.appName.replace(/\.exe$/iu, ''))
+    return kind ? { kind } : false
+  } catch {
+    return false
+  }
 }
 
 /** A few saved file receipts only have message.source.callId. Never resolve
@@ -74,6 +128,8 @@ export function toolReceipt(data: Record<string, unknown>) {
   const message = isRecord(data.message) ? data.message : undefined
   const embedded = isRecord(message?.source) ? message.source.callId : undefined
   const id = message?.toolCallId ?? embedded
+  const part =
+    Array.isArray(message?.content) && message.content.length === 1 ? message.content[0] : undefined
   const matched =
     nonempty(id) &&
     (embedded === undefined || embedded === id) &&
@@ -81,6 +137,8 @@ export function toolReceipt(data: Record<string, unknown>) {
   return {
     id: matched ? id : undefined,
     failed: !!data.error || !!message?.isError || !message,
+    opened:
+      message?.isError === false && isRecord(part) && part.type === 'text' && part.text === openVerified,
     batch: batchEvidence(message?.content),
   }
 }

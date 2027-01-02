@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // https://github.com/geek-old-bai/dsh-xiaozhi-dive
 
-import { browserPrefix, requestBody, type DesktopIntent } from './desktop-intent.ts'
+import { browserPrefix, rankedSearch, requestBody, type DesktopIntent } from './desktop-intent.ts'
 import { desktopRequest } from './desktop-request.ts'
 
 export type SiteRequest = {
@@ -32,6 +32,7 @@ export function validSiteRequest(input: SiteRequest): boolean {
     (typeof query !== 'string' ||
       !query ||
       query.length > 24 ||
+      rankedSearch(query) ||
       desktopRequest('在百度搜索' + query)?.query !== query)
   )
     return false

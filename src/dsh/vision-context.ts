@@ -13,6 +13,7 @@ import { controlQuery, controlLabels, type ControlQuery } from './window-control
 import { watching } from './control-request.ts'
 import { locateRequest } from './vision-watch.ts'
 import { inputOf, toolCall, toolReceipt } from './session-events.ts'
+import { presentedArt } from './art-receipt.ts'
 
 // Persisted DSH observations identify their source by this exact value.
 export const visualSource = 'skydive-vision'
@@ -200,20 +201,13 @@ function inspectionReport(result: unknown, id: string, content: unknown) {
     )
 }
 export type ViewPhase =
-  | 'original'
-  | 'revised'
-  | 'samePicture'
-  | keyof typeof reasons
-  | 'before'
-  | 'look'
-  | 'after'
-  | 'art'
+  'original' | 'revised' | 'samePicture' | keyof typeof reasons | 'before' | 'look' | 'after' | 'art'
 export const verdictGuide =
   '请在 DSH 内说明依据、位置和下一步。最后单独一行写「视觉结论：符合」，其中符合可替换成 ' +
   Object.keys(verdicts).slice(1).join('、') +
   '。不能判断就选不确定。'
 const blocked = '这次还没有可核实的画面。'
-function fixed(report: string, phase: ViewPhase, image: boolean, done: boolean) {
+function fixed(report: string, phase: ViewPhase, image: boolean, done: boolean, delivery?: string) {
   if (Object.hasOwn(reasons, phase)) return reasons[phase as keyof typeof reasons]
   if (phase === 'samePicture') return '当前图片与原图相同，尚未确认修改生效。'
   if (!image) return blocked
@@ -230,6 +224,7 @@ function fixed(report: string, phase: ViewPhase, image: boolean, done: boolean) 
     verdict && Object.hasOwn(verdicts, verdict)
       ? verdicts[verdict as keyof typeof verdicts]
       : verdicts.不确定
+  if (delivery) return delivery + checked
   if (phase === 'revised') return '已复核修改后的作品。' + checked
   return (phase === 'after' ? '已复核操作后的画面。' : '已检查画面。') + checked
 }
@@ -333,6 +328,10 @@ export function visionSummary(
       return inspectionReport(check.result, input.rpcId, data.content) ?? blocked
     }
     if (!photo) return input.kind !== 'invalid' && visionId(input.rpcId) ? blocked : undefined
+    if (photo.phase === 'art' && done && input.kind === 'user' && visionId(input.rpcId)) {
+      const delivered = presentedArt(entries, i)
+      if (delivered) return fixed(report, 'art', true, true, delivered)
+    }
     if (photo.phase === 'after') {
       // Only the same command, an acknowledged CUA operation and a newer
       // frame can attest to a change. A subsequent action voids the verdict.

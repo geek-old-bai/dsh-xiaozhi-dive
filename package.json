@@ -43,6 +43,7 @@
     "THIRD_PARTY_NOTICES.md",
     "types/api.d.ts",
     "docs/developers.md",
+    "docs/voice-continuity.md",
     "docs/assets/xiaozhi-dive-overview.svg",
     "CHANGELOG.md"
   ],

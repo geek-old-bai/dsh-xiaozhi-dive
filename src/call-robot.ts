@@ -16,6 +16,16 @@ export type RobotPose =
   | 'thinking'
   | 'speaking'
 
+// Keep the original state as the localization key and for control checks.
+// The native pill, web fallback and composer all display the same suffix.
+export function callStateLabel(state: string, t: (key: string) => string) {
+  const label = t(state)
+  if (!/^(?:正在|连接中|语音重连中|准备语音与麦克风|你在说|同步任务进展|本机朗读中|提示中)/u.test(state))
+    return label
+  const [head, ...detail] = label.split(' · ')
+  return [head.replace(/(?:\.{2,}|…)$/u, '') + '...', ...detail].join(' · ')
+}
+
 /** Only interaction state crosses into the icon. No transcript, microphone,
  * server message, ticker, or per-frame React render. */
 export function robotPose(phase: CallPhase, reading: boolean, audio?: Monitor, greeted = false): RobotPose {

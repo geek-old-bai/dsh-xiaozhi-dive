@@ -62,7 +62,7 @@ export async function bindPicture(
     edit.kind === 'mismatch' ||
     edit.work.latest !== pin.latest ||
     edit.work.end !== pin.end ||
-    (edit.kind === 'edit' && edit.pin.number !== pin.number)
+    (edit.kind === 'edit' && edit.pin?.number !== pin.number)
   )
     return
   const file = edit.work.files[pin.number - 1]

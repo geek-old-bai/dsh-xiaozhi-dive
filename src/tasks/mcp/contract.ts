@@ -99,7 +99,8 @@ export function toolEvent(input: Record<string, unknown>, mode: Mode): ToolEvent
 }
 export const answers = {
   reviewed: '已在电脑上请求用户确认，尚未执行。',
-  chatOnly: '本句未交给 DSH。请按本轮可用工具和自身能力处理。无法完成就如实说明并询问，不重试转交，不虚报执行结果。',
+  chatOnly:
+    '本句未交给 DSH。按本轮可用工具和自身能力处理。无法完成就如实说明并询问，不重试转交，不推测电脑或应用故障。',
   clarify: '本句未提交。请简短确认要修改什么或是否要交给 DSH。',
   searchTerm: '尚未搜索。只问“你想搜短剧视频，还是文案短句？可以说视频或文案。”等待用户选择，不重试。',
   searchAction: '尚未操作。只问用户要打开首页还是搜索什么，不沿用之前的搜索词。',
@@ -135,6 +136,8 @@ export type Reply = { outcome: Outcome; summary?: string }
 
 /** Use the same approval message on the computer and in the device reply. */
 export function answerFor(mode: Mode | undefined, outcome: Outcome): string {
+  if (mode === 'current' && outcome === 'blocked')
+    return '此调用未获确认。不要推断电脑或应用故障，不要重试。指令不清时只追问缺少的信息。'
   if (mode === 'current' && outcome === 'running') return 'DSH 正在处理，尚未完成。勿重复提交或声称已完成。'
   if (mode === 'current' && outcome === 'idle') return '当前会话没有运行中的 DSH 任务。'
   if (mode === 'current' && outcome === 'ready') return '当前 DSH 会话可以接收任务。'

@@ -10,6 +10,7 @@ type Outcome =
   | 'navigated'
   | 'pending'
   | 'blocked'
+  | 'international'
   | 'ambiguous'
   | 'unsupported'
   | 'changed'
@@ -76,7 +77,9 @@ async function visit(cua: Cua, request: Target): Promise<Outcome> {
     const mac = caps.platform === 'macos'
     if (
       !mac &&
-      (caps.platform !== 'windows' || !caps.keyboard.includes('window') || !caps.methods.includes('pressKey'))
+      (caps.platform !== 'windows' ||
+        !caps.keyboard.includes('window') ||
+        !caps.methods.includes('pressKey'))
     )
       return 'unsupported'
     if (
@@ -104,8 +107,11 @@ async function visit(cua: Cua, request: Target): Promise<Outcome> {
     if (!apps.length) return 'unsupported'
     if (apps.length !== 1) return 'ambiguous'
     const app = await cua.getApp(apps[0].id)
-    async function view() {
+    async function view(initial = false) {
       const windows = (await app.getWindows()).filter((w) => w.isOnScreen && w.onCurrentSpace !== false)
+      // A running browser may have only hidden windows. Hand back the
+      // untouched request, just as for a browser that has not started yet.
+      if (initial && !windows.length) stop('unsupported')
       if (windows.length !== 1) stop(attempted ? 'changed' : 'ambiguous')
       const w = windows[0],
         { x, y, width, height } = w.bounds
@@ -113,7 +119,7 @@ async function visit(cua: Cua, request: Target): Promise<Outcome> {
         stop('ambiguous')
       return w
     }
-    const initial = await view()
+    const initial = await view(true)
     const win = await app.getWindow(initial.windowId)
     async function guard() {
       await unlocked()
@@ -126,7 +132,8 @@ async function visit(cua: Cua, request: Target): Promise<Outcome> {
         stop('changed')
       return now.title
     }
-    const newTab = /^(?:新建标签页|新标签页|新建标签|New Tab|New tab|新しいタブ)(?:\s*\((?:Ctrl|⌘)\+?T\))?$/u
+    const newTab =
+      /^(?:新建标签页|新标签页|新建标签|New Tab|New tab|新しいタブ)(?:\s*\((?:Ctrl|⌘)\+?T\))?$/u
     const omni =
       /^(?:地址和搜索栏|地址栏和搜索栏|地址和搜索框|搜索或输入 Web 地址|地址栏|搜索或键入 Web 地址|Address and search bar|Search or enter web address|Address bar|アドレス検索バー)$/iu
     const button = mac ? 'AXPress' : 'Invoke.Invoke'
@@ -420,6 +427,8 @@ async function visit(cua: Cua, request: Target): Promise<Outcome> {
       const address = now.bar.value
       if (!address) continue
       const actual = /^(?:https:\/\/)?([a-z0-9.-]+)(\/[^?#]*)?(?:\?([^#]*))?(?:#.*)?$/iu.exec(address)
+      if (request.site === 'xiaohongshu' && actual && /^(?:www\.)?rednote\.com$/iu.test(actual[1]))
+        stop('international')
       if (!actual || actual[1].toLowerCase() !== request.host) stop('changed')
       const path = actual[2] ?? '/'
       if (/^\/(?:login|passport|signin|captcha|verify)(?:\/|$)/iu.test(path)) stop('blocked')
@@ -440,7 +449,8 @@ async function visit(cua: Cua, request: Target): Promise<Outcome> {
         const params = (actual[3] ?? '').split('&').filter((p) => p.startsWith(request.key + '='))
         if (
           params.length !== 1 ||
-          decodeURIComponent(params[0].slice(request.key!.length + 1).replace(/\+/gu, ' ')) !== request.query
+          decodeURIComponent(params[0].slice(request.key!.length + 1).replace(/\+/gu, ' ')) !==
+            request.query
         )
           stop('changed')
       }

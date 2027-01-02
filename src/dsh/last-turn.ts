@@ -165,6 +165,28 @@ function priorImages(entries: readonly EventEntry[], end: number) {
   return paths
 }
 
+// Only a verified computer turn can normalize the calculator's visible
+// equation. Do not evaluate it, extract code or discard a sensitive tail.
+function calculatorReceipt(text: string) {
+  if (!text.includes('计算器')) return text
+  const equations = [
+    ...text.matchAll(
+      /^(?:\*\*)?(\d{1,4}) *([×÷+−-]) *(\d{1,4}) *= *(\d,\d{3}|\d{1,4})(?:\*\*)?[。.]? *$/gmu,
+    ),
+  ]
+  if (equations.length !== 1) return text
+  const [line, a, sign, b, result] = equations[0]
+  const op = sign === '×' ? '乘以' : sign === '÷' ? '除以' : sign === '+' ? '加' : '减'
+  const plain = text.replace(line, a + op + b + '等于' + result.replace(',', '') + '。')
+  // Some final answers repeat the same expression in Markdown code
+  // formatting. A different number or any additional code stays blocked.
+  return plain.replace(
+    /(原算式|算式|表达式) *\x60(\d{1,4} *[×÷+−-] *\d{1,4})\x60/gu,
+    (raw, label: string, expression: string) =>
+      expression.replaceAll(' ', '') === a + sign + b ? label : raw,
+  )
+}
+
 /** Normalize only counts and column headings, never arbitrary slashes.
  * All remaining prose (including the tail) still goes through sensitive(). */
 function receiptCounts(text: string) {
@@ -182,8 +204,15 @@ function receiptCounts(text: string) {
 // Drop the entire standalone playback reference, including its label, only
 // for a verified desktop turn. Extra parameters and inline links stay blocked.
 function playbackReference(line: string) {
-  const match = /^\s*(?:[-*+•]\s+)?播放页面[：:]\s*\[([^\][\x60\n]{1,96})\]\(https:\/\/(?:(?:www|m)\.)?youtube\.com\/watch\?v=[\w-]{11}\)\s*$/u.exec(line)
-  return !!match && !sensitive(match[1]) && !/(?:执行|命令|授权|审批|转发|上传|登录|发送|调用|跳过)/u.test(match[1])
+  const match =
+    /^\s*(?:[-*+•]\s+)?播放页面[：:]\s*\[([^\][\x60\n]{1,96})\]\(https:\/\/(?:(?:www|m)\.)?youtube\.com\/watch\?v=[\w-]{11}\)\s*$/u.exec(
+      line,
+    )
+  return (
+    !!match &&
+    !sensitive(match[1]) &&
+    !/(?:执行|命令|授权|审批|转发|上传|登录|发送|调用|跳过)/u.test(match[1])
+  )
 }
 
 export function speechTurn(entries: readonly EventEntry[]): LastTurn {
@@ -191,7 +220,8 @@ export function speechTurn(entries: readonly EventEntry[]): LastTurn {
   const { text, end } = last
   if (last.outcome !== 'complete' || last.privatePrompt || !text || text.length > 3200 || end === undefined)
     return last
-  if (!text.includes('](')) return { ...last, text: receiptCounts(text) }
+  if (!text.includes(']('))
+    return { ...last, text: receiptCounts(last.computer === 'verified' ? calculatorReceipt(text) : text) }
   const work = productsForTurn(entries)
   if (work.state !== 'complete' || work.end !== end || work.incomplete) return last
   let previous: Set<string> | undefined

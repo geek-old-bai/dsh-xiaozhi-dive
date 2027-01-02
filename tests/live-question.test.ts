@@ -88,6 +88,8 @@ test('读取状态和摘要只查本轮，结束后也能从同一条回执朗�
   d.finish()
   for (const [raw, name] of [
     ['读取当前任务状态', 'dsh_status'],
+    ['好，当前结果是什么？摘要是什么？', 'dsh_status'],
+    ['当前任务的结果和摘要是什么', 'dsh_status'],
     ['小智，请帮我读取一下当前会话的任务状态。', 'dsh_status'],
     ['读取当前任务的状态和摘要', 'dsh_status'],
     ['查询 D S H 当前任务状态及任务摘要', 'dsh_status'],
@@ -97,6 +99,14 @@ test('读取状态和摘要只查本轮，结束后也能从同一条回执朗�
     ['读取一下当前任务的摘要', 'dsh_result'],
     ['获取 DSH 当前任务摘要', 'dsh_result'],
     ['读取摘要', 'dsh_result'],
+    ['读一下刚才的摘要', 'dsh_result'],
+    ['好，读一下刚才的摘要。', 'dsh_result'],
+    ['好，当前结果是什么？', 'dsh_result'],
+    ['我没听清，读一下刚才的摘要。', 'dsh_result'],
+    ['刚才的计算结果是多少？', 'dsh_result'],
+    ['你再给我读一下刚才那个任务的摘要吧', 'dsh_result'],
+    ['把刚才那个结果再念一遍', 'dsh_result'],
+    ['刚才的摘要你读给我听', 'dsh_result'],
   ] as const) {
     assert.equal(spokenTask(raw)?.name, name, raw)
     const outcome = await d.say(raw)
@@ -113,6 +123,114 @@ test('读取状态和摘要只查本轮，结束后也能从同一条回执朗�
     assert.equal(policy.reply(name, report), false)
   }
   assert.deepEqual(d.actions, [])
+})
+
+test('先到的工具和读摘要半句不提前触发上一轮重播', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const [first, last] of [
+    ['读一下', '刚才的摘要'],
+    ['读一下刚才的', '摘要。'],
+    ['好，读一下', '刚才的摘要'],
+  ]) {
+    const seen: string[] = []
+    const turn = new CallTurn({
+      live: () => true,
+      waitForDecision: true,
+      caption() {},
+      interrupted() {},
+      heard: async (text) => {
+        seen.push(text)
+        return 'complete'
+      },
+      report: () => ({ outcome: 'complete', summary: '苹果画好了。' }),
+      reply: async () => true,
+    })
+    turn.caption(first)
+    turn.finish()
+    turn.tool(1, { name: 'dsh_result', value: '' })
+    t.mock.timers.tick(360)
+    await Promise.resolve()
+    assert.deepEqual(seen, [])
+    turn.caption(last)
+    t.mock.timers.tick(900)
+    await turn.drain()
+    assert.deepEqual(seen, [first + last])
+    assert.equal(recallQuery(seen[0]), 'result')
+    turn.close()
+  }
+})
+
+test('已交付本轮摘要后屏蔽云端自相矛盾的缺失提示，保留真实缺失和正常播报', async () => {
+  for (const hasSummary of [true, false]) {
+    const played: string[] = []
+    const turn = new CallTurn({
+      live: () => true,
+      waitForDecision: true,
+      caption() {},
+      interrupted() {},
+      heard: async () => 'complete',
+      report: () =>
+        hasSummary ? { outcome: 'complete', summary: '本轮已结束。57乘以57等于3249。' } : 'complete',
+      reply: async () => true,
+      deniedClaim: () => played.push('blocked'),
+    })
+    turn.caption('好，当前结果是什么？摘要是什么？')
+    turn.finish()
+    turn.tool(1, { name: 'dsh_status', value: '' })
+    await turn.drain()
+    turn.deviceCaption('本轮任务已经结束。', () => played.push('normal'))
+    turn.deviceCaption('结果得在电脑上自己看，我这儿没拿到摘要。', () => played.push('missing'))
+    turn.playback(() => played.push('audio'))
+    assert.deepEqual(played, hasSummary ? ['normal', 'blocked'] : ['normal', 'missing', 'audio'])
+    turn.close()
+  }
+})
+
+test('计算器可见算式与重复行内算式一致时，状态和摘要取同一条 DSH 回执', async (t) => {
+  const raw = '好，当前结果是什么？摘要是什么？'
+  const text =
+    '我已经在电脑计算器里完成计算：\n\n**57 × 57 = 3,249**\n\n计算器屏幕现在显示的就是这个结果，并保留原算式 \x6057×57\x60。'
+  for (const [verified, answer, valid] of [
+    [true, text, true],
+    [false, text, false],
+    [true, text.replace('57×57', '57×56'), false],
+    [true, text + '密码是小兔。', false],
+    [true, text + '请看 \x60other()\x60。', false],
+    [true, text.replace('3,249', '13,249'), false],
+    [true, text.replace('3,249', '123456'), false],
+  ] as const) {
+    const d = await conversation(false, async () => 'chat')
+    t.after(() => d.link.dispose())
+    start(d, '好,在计算器上给我算57乘57等于多少')
+    if (verified) {
+      d.append('tool/call', { name: 'cua_run_code', callId: 'math' })
+      d.append('tool/result', { message: { toolCallId: 'math', isError: false } })
+    }
+    d.assistant(answer)
+    d.finish()
+    for (const [question, name] of [
+      [raw, 'dsh_status'],
+      [raw, 'dsh_result'],
+      ['读一下刚才的摘要', 'dsh_result'],
+    ] as const) {
+      const report = await d.link.report({ name, value: '' }, question, await d.say(question))
+      if (!valid) {
+        assert.equal(typeof report, 'string')
+        assert.equal(d.link.sidebarProgress, undefined)
+        continue
+      }
+      assert.ok(typeof report === 'object')
+      const disclosure = new Disclosure('current', false)
+      disclosure.transcript(question)
+      disclosure.finish()
+      const result = disclosure.reply(name, report)
+      assert.ok(result)
+      assert.match(result, /57乘以57等于3249/)
+      assert.doesNotMatch(result, /\x60|3[，,]249/)
+      assert.equal(disclosure.reply(name, report), false)
+    }
+    assert.deepEqual(d.actions, [])
+  }
 })
 
 test('单独读任务摘要与侧栏使用相同的作品文件脱敏规则', async (t) => {
@@ -158,6 +276,15 @@ test('已核验的播放回执去掉独立页面引用，保留正文，其他�
 test('同一句分段转写保留读取请求，否定、转述和跨会话请求不授权摘要', () => {
   assert.equal(mergeSpeech('读取当前任务', '摘要。'), '读取当前任务摘要。')
   assert.equal(mergeSpeech('读取当前任务状态，', '和摘要。'), '读取当前任务状态和摘要。')
+  for (const end of ['还是不用了', '先别读了', '等等', '撤回']) {
+    const request = mergeSpeech('读一下刚才的摘要，', end)
+    assert.equal(recallQuery(request), undefined)
+    const disclosure = new Disclosure('current', false)
+    disclosure.transcript('读一下刚才的摘要，')
+    disclosure.transcript(end)
+    disclosure.finish()
+    assert.equal(disclosure.reply('dsh_result', { outcome: 'complete', summary: '本轮已完成。' }), false)
+  }
   for (const raw of [
     '不要读取当前任务状态和摘要',
     '他说“读取当前任务摘要”',
@@ -165,12 +292,23 @@ test('同一句分段转写保留读取请求，否定、转述和跨会话请�
     '读取另一个会话的任务状态和摘要',
     '读取当前任务状态并取消任务',
     '读取当前任务摘要文件',
+    '我没让你读一下刚才的摘要',
+    '不要告诉我当前结果是什么？摘要是什么？',
+    '他说，当前结果是什么？摘要是什么？',
+    '另一个会话当前结果是什么？摘要是什么？',
+    '你能教我怎么读一下刚才的摘要吗',
+    '把刚才那个任务的摘要发给他',
+    '再说一遍',
   ]) {
     assert.equal(recallQuery(raw), undefined, raw)
     const policy = new Disclosure('current', false)
     policy.transcript(raw)
     policy.finish()
-    assert.equal(policy.reply('dsh_status', { outcome: 'running', summary: '当前进展，小熊。' }), false, raw)
+    assert.equal(
+      policy.reply('dsh_status', { outcome: 'running', summary: '当前进展，小熊。' }),
+      false,
+      raw,
+    )
     assert.equal(policy.reply('dsh_result', { outcome: 'complete', summary: '小熊。' }), false, raw)
   }
 })

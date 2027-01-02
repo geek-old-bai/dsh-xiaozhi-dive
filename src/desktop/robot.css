@@ -202,6 +202,10 @@
   color: var(--xz-blue);
   background: color-mix(in srgb, var(--xz-blue) 12%, transparent);
 }
+[data-xz-row='DSH'] [data-xz-speaker] {
+  color: light-dark(#147957, #66dfb7);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
 [data-xz-row='我']:not(:only-child) [data-xz-clip] {
   color: var(--xz-sub);
 }

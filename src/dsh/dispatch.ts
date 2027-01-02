@@ -33,7 +33,13 @@ export function deliveryMode(text: string, running: boolean, next = false, hint?
   const phrase = body(text)
   if (scheduled.test(phrase) || hint === 'separate') return 'queue'
   const desktop = desktopRequest(text)
-  if (desktop && desktop.kind !== 'navigate') return 'queue'
+  if (
+    desktop &&
+    desktop.kind !== 'navigate' &&
+    desktop.kind !== 'closeTab' &&
+    !(desktop.kind === 'application' && hint === 'current')
+  )
+    return 'queue'
   // Preserve an explicit current-object link, e.g. “画一个它的侧面”.
   // Plain text, explicit handoffs and offline fallback lack model hints.
   const fresh =

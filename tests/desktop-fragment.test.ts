@@ -65,6 +65,59 @@ const pairs = [
   ['请让电脑助手打开', '计算器', '请让电脑助手打开计算器'],
 ] as const
 
+test('同一轮计算器转写可在算式前或运算符后停顿，末尾问号和重复字幕不丢失', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const [first, second] of [
+    ['好，在计算器上给我算', '57乘57等于多少？'],
+    ['在计算器上给我算57乘', '57等于多少？'],
+    ['在计算器上算57乘', '57，结果是什么？'],
+    ['用计算器', '算一下三加四'],
+    ['用计算器算8乘', '用计算器算8乘9'],
+  ]) {
+    const full = second.startsWith(first) ? second : first + second
+    const { turn, heard } = call()
+    const { update, sent } = sidebar()
+    assert.equal(desktopCaption(first), 'other')
+    assert.equal(desktopCaption(full), 'ready')
+    turn.caption(first)
+    turn.finish()
+    update('waiting', first)
+    t.mock.timers.tick(350)
+    await Promise.resolve()
+    assert.deepEqual(heard, [])
+    assert.deepEqual(sent, [])
+    assert.equal(turn.takeUnfinishedRequest(), undefined)
+    turn.caption(second)
+    turn.caption(second)
+    update('waiting', second)
+    update('speaking', second)
+    t.mock.timers.tick(900)
+    await turn.drain()
+    turn.close()
+    assert.deepEqual(heard, [full])
+    assert.deepEqual(sent, [full])
+  }
+})
+
+test('计算器转写在本轮撤回、改目标或混入第二项命令时丢弃不完整请求', async () => {
+  for (const tail of [
+    '还是不用了',
+    '别算了',
+    '你会算吗？',
+    '打开备忘录',
+    '57乘57，然后关电脑',
+    '57乘57等于多少，算了',
+  ]) {
+    const { turn, heard } = call()
+    turn.caption('在计算器上给我算')
+    turn.finish()
+    turn.caption(tail)
+    await turn.drain()
+    turn.close()
+    assert.deepEqual(heard, [], tail)
+  }
+})
+
 for (const [lead, tail, full] of pairs) {
   test('双入口 · 停顿和重复字幕 · ' + lead + ' / ' + tail, async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] })

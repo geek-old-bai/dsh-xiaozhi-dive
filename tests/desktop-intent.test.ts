@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { desktopIntent, isPageIntent } from '../src/dsh/desktop-intent.ts'
+import { resolveTabSite } from '../src/dsh/desktop-request.ts'
 
 test('浏览上下文只来自页面，启动画图或记事本不能绑定浏览器', () => {
   for (const raw of [
@@ -157,4 +158,68 @@ test('否定、提问、报告、引用和无法完整解释的后缀不能走�
     'open Chrome?',
   ])
     assert.equal(desktopIntent(text), undefined, text)
+})
+
+test('关闭一个标签页保留指代范围，不把取消、提问、其他目标或复合句当关闭指令', () => {
+  for (const raw of [
+    '关闭这个标签页面',
+    '小智，帮我把这个标签页关掉。',
+    '再把刚才打开的那个网页关了',
+    '在 Chrome 里关掉这个页面',
+    '不是暂停，是关闭这个标签页',
+    '关闭刚才那个网页',
+  ]) {
+    assert.equal(desktopIntent(raw)?.kind, 'closeTab', raw)
+    assert.equal(desktopIntent(raw)?.tabScope, 'recent', raw)
+  }
+  for (const raw of ['请关闭当前标签页', '关闭浏览器当前的标签页面', '把 Chrome 的当前选项卡关闭'])
+    assert.equal(desktopIntent(raw)?.tabScope, 'current', raw)
+  for (const raw of ['关闭标签页', '关掉选项卡', '把标签页关掉', '关闭网页', '关闭 Chrome 的标签页'])
+    assert.equal(desktopIntent(raw)?.tabScope, 'unspecified', raw)
+  for (const raw of ['关闭抖音的标签页', '把百度的网页关掉', '在 Chrome 里关闭 YouTube 标签页']) {
+    const intent = desktopIntent(raw)
+    assert.equal(intent?.tabScope, 'named', raw)
+    assert.equal(isPageIntent(intent!), false)
+  }
+  for (const raw of [
+    '关闭这首歌',
+    '关掉它',
+    '把当前任务关了',
+    '关闭所有标签页',
+    '关闭浏览器',
+    '关掉这个窗口',
+    '不要关闭这个标签页',
+    '怎么关闭这个标签页面',
+    '关闭这个标签页了吗',
+    '关闭这个标签页？',
+    '如果关闭这个标签页呢',
+    '他说关闭这个标签页',
+    '把“关闭这个标签页”翻译成英文',
+    '关闭这个标签页，再开一个',
+    '关闭这个标签页或者那个标签页',
+    '关闭另一个标签页',
+  ])
+    assert.equal(desktopIntent(raw), undefined, raw)
+})
+
+test('追问关闭目标只接收单一网站名，不将浏览器、否定和复合要求拼接成关闭指令', () => {
+  assert.equal(resolveTabSite('就是刚才打开的抖音。', 'Chrome'), '在Chrome里关闭抖音的标签页')
+  assert.equal(resolveTabSite('百度的那个网页'), '关闭百度的标签页')
+  for (const text of [
+    '浏览器',
+    'Chrome',
+    'Google Chrome',
+    '别关百度',
+    '百度？',
+    '是抖音吗',
+    '抖音还是百度',
+    '抖音和百度',
+    '打开抖音',
+    '抖音，然后退出',
+    '刚才那个',
+    '算了',
+    '不对',
+    'example.com',
+  ])
+    assert.equal(resolveTabSite(text), undefined, text)
 })

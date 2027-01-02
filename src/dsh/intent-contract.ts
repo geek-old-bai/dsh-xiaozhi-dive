@@ -6,6 +6,7 @@ import { isRecord } from '../tasks/voice-contract.ts'
 import { safeSummary, sensitive } from '../tasks/dsh/summary.ts'
 import { OTA_CHANNEL } from '#core/official-contract.ts'
 import { isTurnContext, type TurnContext } from '../tasks/mcp/context.ts'
+import type { AppView } from './app-context.ts'
 
 // This private endpoint and its revision header must match existing panels.
 export const intentPath = OTA_CHANNEL + '/skydive-intent'
@@ -15,6 +16,7 @@ const labels = ['chat', 'edit', 'task', 'ask', 'status', 'cancel', 'unclear'] as
 export type RouteLabel = (typeof labels)[number]
 export type TaskBrief = {
   state: 'empty' | 'running' | 'finished' | 'stopped' | 'unavailable'
+  view?: 'browser' | 'searchResults' | AppView
   task?: string
   prior?: string
   result?: string
@@ -78,6 +80,16 @@ export function safeInput(value: unknown): value is IntentInput {
     return false
   for (const [key, v] of Object.entries(brief)) {
     if (key === 'state') continue
+    if (key === 'view') {
+      if (
+        typeof v !== 'string' ||
+        !['browser', 'searchResults', 'calculator', 'editor', 'spreadsheet'].includes(v) ||
+        !brief.task ||
+        (brief.state !== 'running' && brief.state !== 'finished')
+      )
+        return false
+      continue
+    }
     if (!['task', 'prior', 'result', 'progress', 'work'].includes(key) || !safeSummary(v)) return false
     if (
       brief.state === 'empty' ||
