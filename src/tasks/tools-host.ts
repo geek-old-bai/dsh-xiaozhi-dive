@@ -39,6 +39,9 @@ function bind(mcp: Registry, mode: Mode) {
           const action = parseAction(mode, name, args)
           if (!action || signal.aborted || !policy?.allows(name) || used.has(name)) return refused
           used.add(name)
+          // No ticket, no renderer round trip and no consumption of the
+          // transcript or the one permitted summary on this turn.
+          if (name === 'dsh_context') return policy.preflight
           const ticket = ++counter
           return new Promise<string>((resolve) => {
             const cancel = () => finish(refused)
@@ -92,7 +95,7 @@ function bind(mcp: Registry, mode: Mode) {
       return { ok: true }
     }
     if (input.turn !== turn || !policy) return { ok: false }
-    if (input.op === 'finish') policy.finish()
+    if (input.op === 'finish') policy.finish(input.context)
     else if (input.op === 'end') end()
     else if (input.op === 'transcript' && typeof input.text === 'string' && input.text.length <= 512)
       policy.transcript(input.text)

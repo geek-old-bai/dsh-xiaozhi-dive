@@ -101,6 +101,10 @@ test('诊断默认折叠，展开载入，刷新能区分耗时为零和未观�
   assert.match(el('timing-note').textContent!, /运行时间包含等待用户的时间/u)
   assert.equal(el('timing-waitingMs-p95').textContent, '45')
   assert.equal(el('timing-runMs-p50').textContent, '85')
+  assert.equal(el('timing-totalMs-p50').textContent, '85')
+  assert.equal(el('timing-toolMs-p95').textContent, '—')
+  assert.equal(el('timing-modelStreamMs-p50').textContent, '—')
+  assert.equal(el('timing-detail').hidden, false)
   assert.equal(el('timing-classifiedMs-p50').textContent, '0')
   assert.equal(el('timing-firstToolMs-p50').textContent, '—')
   assert.equal(el('timing-firstToolMs-n').textContent, '0')
@@ -123,6 +127,7 @@ test('诊断默认折叠，展开载入，刷新能区分耗时为零和未观�
     ],
   )
   assert.equal(el('timing-runMs-p50').textContent, '—')
+  assert.equal(el('timing-detail').hidden, true)
   panel.dispose()
   assert.equal(el('timing-refresh').onclick, null)
   assert.equal(el('timing-clear').onclick, null)

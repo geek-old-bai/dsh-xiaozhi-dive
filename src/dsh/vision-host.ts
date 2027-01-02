@@ -7,7 +7,8 @@ import { isRecord } from '../tasks/voice-contract.ts'
 import { sightRequest, type WindowSight } from '../tasks/dsh/sight.ts'
 import { cameraProgram, decodePhoto, type Photo, type WindowCapture } from './window-photo.ts'
 import { controlQuery, type ControlQuery } from './window-control.ts'
-import { locationQuery, watching } from './control-request.ts'
+import { watching } from './control-request.ts'
+import { locateRequest } from './vision-watch.ts'
 import { inspectLocations, type AttachmentReader } from './window-locations.ts'
 import { closeLocalOcr } from './local-ocr.ts'
 import { inspectionChoice } from './vision-choice.ts'
@@ -596,16 +597,18 @@ export class VisionFlow {
     try {
       if (!selected || !current()) return fail('changed')
       const watch = watching(text)
-      const items = !control || choice === 'ocr' || watch ? locationQuery(text, target) : undefined
-      if (items) {
+      const query = !control || choice === 'ocr' || watch ? locateRequest(text, target) : undefined
+      if (query === 'watchLimit') return fail(query)
+      if (query) {
         const got = await inspectLocations({
           ctx,
           agent,
           target,
-          items,
+          items: query.items,
           signal,
           current,
           watch,
+          watchMs: query.watchMs,
           allowPhoto: choice === 'ocr' || (!watch && choice !== 'controls'),
         })
         if (!current()) return fail('changed')

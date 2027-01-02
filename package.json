@@ -1,6 +1,6 @@
 {
   "name": "@geek-old-bai/dsh-xiaozhi-dive",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "icon": "./icon.svg",
   "private": true,
   "type": "module",
@@ -17,11 +17,20 @@
   "exports": {
     ".": "./dist/index.js",
     "./client": "./dist/client.js",
+    "./api": { "types": "./types/api.d.ts" },
     "./package.json": "./package.json"
   },
   "files": [
     "dist/index.js",
     "dist/client.js",
+    "dist/client.speech069.js",
+    "dist/native-inference.js",
+    "dist/windows-speech.ps1",
+    "dist/windows-call-state.ps1",
+    "dist/LICENSE-WebRTC.txt",
+    "dist/licenses",
+    "dist/robot-windows.ps1",
+    "dist/robot-macos.swift",
     "icon.svg",
     "cordis.patch.yml",
     "LICENSE",
@@ -32,6 +41,8 @@
     "README.ko.md",
     "README.ru.md",
     "THIRD_PARTY_NOTICES.md",
+    "types/api.d.ts",
+    "docs/developers.md",
     "docs/assets/xiaozhi-dive-overview.svg",
     "CHANGELOG.md"
   ],
@@ -59,12 +70,22 @@
     "test:release": "node tools/test.ts --release"
   },
   "xiaozhiClientSource": "git+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c",
-  "devDependencies": {
+  "dependencies": {
     "@foxglove/wasm-bz2": "0.3.0",
+    "sherpa-onnx-node": "1.13.8",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@ai-ecoverse/wasm-webrtc-audio-processing": "2.1.0-2",
+    "@echogarden/fvad-wasm": "0.2.0",
     "@types/node": "24.19.5",
     "@types/react": "18.3.31",
     "@types/ws": "8.18.1",
     "esbuild": "0.28.2",
+    "path-browserify": "1.0.1",
+    "pinyin-pro": "3.29.5",
+    "sherpa-onnx": "2.0.4",
+    "tslib": "2.9.1",
     "typescript": "6.0.3"
   }
 }

@@ -6,6 +6,8 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { contextWindow } from '../src/dsh/intent-router.ts'
 import { desktopId } from '../src/dsh/desktop-request.ts'
+import { batchTool } from '../src/dsh/desktop-plan.ts'
+import { siteReply } from '../src/dsh/batch-receipt.ts'
 import { lastTurn } from '../src/dsh/last-turn.ts'
 import { conversation, prompt } from './conversation-fixture.ts'
 
@@ -78,6 +80,110 @@ async function desktop(t: TestContext) {
     assert.deepEqual(actions, expected)
   }
   return { ...session, submit, run, call, noWrite, result, classified }
+}
+
+const search = '在小红书搜索纸飞机'
+
+for (const text of [
+  '打开第一个',
+  '打开第一条',
+  '打开第二个',
+  '小智，帮我打开第一个',
+  '点开第十项',
+  '点下一页',
+  '再翻一页',
+  '下一页',
+  '帮我点下一页',
+]) {
+  test('接着搜索口令操作只送达当前会话一次 · ' + text, async (t) => {
+    const d = await desktop(t)
+    await d.run(search, '已看到纸飞机的搜索结果。')
+    await d.run(text, '已重新核对结果区域。')
+    assert.deepEqual(d.actions, ['queue ' + search, 'queue ' + text])
+    assert.deepEqual(d.classified, [])
+  })
+}
+
+test('搜索后翻页保留序号上下文，打开详情后清除，模糊指代单独澄清', async (t) => {
+  const d = await desktop(t)
+  await d.run(search, '搜索结果可见。')
+  await d.noWrite('点一下右边那个', 'clarify')
+  await d.noWrite('回到上一个', 'clarify')
+  await d.run('点下一页', '已翻页。')
+  await d.run('打开第一个', '已打开详情。')
+  await d.say('打开第二个')
+  assert.equal(d.actions.length, 3)
+  await d.run('打开小红书，搜索纸飞机，点开第一个结果', '详情可见。')
+  assert.equal(d.actions.length, 4)
+})
+
+test('过期、解除关联和没有搜索内容的网页不会把作品序号当成点击', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+  const d = await desktop(t)
+  await d.run(search, '搜索结果可见。')
+  d.link.begin()
+  t.mock.timers.tick(contextWindow)
+  assert.equal(await d.link.official('打开第一个'), 'clarify')
+  await d.run(search, '搜索结果可见。')
+  d.link.revokeVoice()
+  await d.say('打开第一个')
+  await d.run('打开百度', '首页可见。')
+  await d.say('打开第一个')
+  assert.equal(d.actions.length, 3)
+})
+
+test('搜索与附件同时出现时先询问，明确说搜索结果才发网页请求', async (t) => {
+  const d = await desktop(t)
+  const accept = await d.submit(search)
+  accept()
+  d.call()()
+  d.append('deliverables/presented', { files: [{ path: 'kite.svg' }] })
+  d.assistant('已整理结果。')
+  d.finish()
+  await d.noWrite('打开第一个', 'clarify')
+  await d.run('打开第一条搜索结果', '详情可见。')
+})
+
+for (const status of [
+  'results',
+  'navigated',
+  'ambiguous',
+  'blocked',
+  'changed',
+  'pending',
+  'unverified',
+  'unsupported',
+]) {
+  test('批量操作现场状态与历史回执一致 · ' + status, async (t) => {
+    const d = await desktop(t)
+    const accept = await d.submit(search)
+    accept()
+    const marker = [{ type: 'text', text: 'XZSITE_' + status + '_END' }]
+    const reply = siteReply(marker, {
+      browser: 'auto',
+      site: 'xiaohongshu',
+      url: 'https://www.xiaohongshu.com/',
+      query: '纸飞机',
+    })!
+    const callId = 'batch-target'
+    d.append('tool/call', { name: batchTool, callId })
+    d.append('tool/result', {
+      message: { toolCallId: callId, isError: false, content: [{ type: 'text', text: reply.text }] },
+    })
+    if (status === 'unsupported') d.call()()
+    d.assistant(reply.text)
+    d.finish()
+    const success = status === 'results' || status === 'unsupported'
+    assert.equal(d.link.status, success ? 'complete' : 'failed')
+    assert.equal(lastTurn(d.entries, true).outcome, d.link.status)
+    if (success) await d.run('打开第一条', '已核对详情。')
+    else {
+      await d.noWrite('点下一页', 'clarify')
+      await d.noWrite('打开第一个', 'clarify')
+      assert.equal(await d.link.submitText('打开第一个'), 'clarify')
+      assert.deepEqual(d.actions, ['queue ' + search])
+    }
+  })
 }
 
 // The normal fixtures exercise older snapshots without turn/step. Here use

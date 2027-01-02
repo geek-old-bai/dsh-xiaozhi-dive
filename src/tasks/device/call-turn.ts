@@ -161,6 +161,7 @@ export type CallRouter = {
   waitForDecision?: boolean
   localOnly?(text: string): boolean
   statusQuery?(text: string): boolean
+  resultQuery?(text: string): boolean
   caption(text: string): void
   heard(text: string): Promise<Outcome | undefined>
   report(action: Action, text: string, result: Outcome | undefined): Report | Promise<Report>
@@ -168,7 +169,22 @@ export type CallRouter = {
   interrupted(): void
   missing?(): void
   deniedClaim?(): void
+  localReady?(): boolean
   localTranscript?(clip: Int16Array, signal: AbortSignal): Promise<string | undefined>
+}
+
+// Only the existing short-subject check can benefit from an early start.
+// Never run a second recognizer on a complete command or desktop request.
+function needsDrawingCheck(text: string) {
+  const subject = drawingSubject(text)
+  if (
+    subject &&
+    subject.length <= 12 &&
+    !desktopCaption(text) &&
+    callControl(text).kind === 'draft' &&
+    !drawingRequest(text)
+  )
+    return subject
 }
 
 /** One submission at most per voice turn. A bounded settling period joins STT
@@ -190,6 +206,7 @@ export class CallTurn {
   #said = ''
   #evidence?: Int16Array
   #verify = new AbortController()
+  #candidate?: { subject: string; result: Promise<string | undefined>; signal: AbortSignal }
   #local = false
   #deciding = false
   #feedback = false
@@ -208,36 +225,71 @@ export class CallTurn {
   /** The same short, VAD-accepted turn can corroborate a truncated drawing
    * request. A noun alone, a second turn, or model text can never supply it. */
   evidence(clip: Int16Array) {
-    if (this.#valid() && this.#router.localTranscript && clip.length <= 16000 * 6 && !this.#delivery) {
+    if (
+      this.#valid() &&
+      this.#router.localTranscript &&
+      clip.length <= 16000 * 6 &&
+      !this.#delivery &&
+      !this.#withdrawn &&
+      !this.#candidate &&
+      !this.#verify.signal.aborted
+    ) {
       this.#evidence?.fill(0)
       this.#evidence = clip
+      this.#prepare()
     } else clip.fill(0)
   }
-  async #heard() {
+  #prepare() {
+    if (!this.#text || !this.#evidence || !this.#router.localReady?.()) return
+    const subject = needsDrawingCheck(this.#text)
+    if (subject) this.#startCheck(subject)
+  }
+  #startCheck(subject: string) {
     const clip = this.#evidence
+    const recognize = this.#router.localTranscript
+    if (!clip || !recognize || this.#verify.signal.aborted) return
     this.#evidence = undefined
+    const signal = AbortSignal.any([this.#verify.signal, AbortSignal.timeout(3200)])
+    const erase = () => {
+      clip.fill(0)
+    }
+    signal.addEventListener('abort', erase, { once: true })
+    const result = (async () => {
+      try {
+        return await recognize(clip, signal)
+      } catch {
+        return undefined
+      } finally {
+        signal.removeEventListener('abort', erase)
+        erase()
+      }
+    })()
+    this.#candidate = { subject, result, signal }
+    return this.#candidate
+  }
+  #discard() {
+    this.#verify.abort()
+    this.#candidate = undefined
+    this.#evidence?.fill(0)
+    this.#evidence = undefined
+  }
+  async #heard() {
     try {
-      const subject = drawingSubject(this.#text)
-      if (
-        clip &&
-        this.#router.localTranscript &&
-        subject &&
-        subject.length <= 12 &&
-        !desktopCaption(this.#text) &&
-        callControl(this.#text).kind === 'draft' &&
-        !drawingRequest(this.#text)
-      ) {
-        const signal = AbortSignal.any([this.#verify.signal, AbortSignal.timeout(3200)])
-        const local = await this.#router.localTranscript(clip, signal).catch(() => undefined)
-        if (!this.#valid()) return
-        const full = local && !signal.aborted ? drawingRequest(local) : undefined
+      const subject = this.#candidate || this.#evidence ? needsDrawingCheck(this.#text) : undefined
+      const prepared = this.#candidate
+      const check = prepared ?? (subject && this.#startCheck(subject))
+      if (check && check.subject === subject) {
+        const local = await check.result
+        if (!this.#valid() || this.#withdrawn) return
+        const valid = !check.signal.aborted && (!prepared || this.#router.localReady?.())
+        const full = local && valid ? drawingRequest(local) : undefined
         if (local && full?.kind === 'request' && full.subject === subject) {
           this.#text = local
           this.#router.caption(local)
         }
       }
     } finally {
-      clip?.fill(0)
+      this.#discard()
     }
     return this.#valid() ? this.#router.heard(this.#text) : undefined
   }
@@ -260,16 +312,24 @@ export class CallTurn {
     this.playback(play)
   }
   caption(raw: string) {
-    if (!this.#valid() || this.#delivery || this.#withdrawn || !raw.trim()) return
+    if (!this.#valid() || this.#withdrawn || !raw.trim()) return
+    // A revision during the settling window invalidates the candidate, even
+    // if mergeSpeech would otherwise keep the old noun. Never re-run ASR.
+    const revised = this.#candidate && drawingSubject(raw) !== this.#candidate.subject
+    if (revised) {
+      this.#discard()
+      if (this.#delivery) this.#withdrawn = true
+    }
+    if (this.#delivery) return
     const part = trim(this.#text)
     const suffix = trim(raw)
     let text = mergeSpeech(this.#text, raw)
+    if (revised && text === this.#text) text = ''
     if (!text) {
       clearTimeout(this.#settle)
       this.#withdrawn = this.#local = true
       this.#text = ''
-      this.#evidence?.fill(0)
-      this.#evidence = undefined
+      this.#discard()
       this.#query = undefined
       this.#buffer.length = 0
       this.#router.caption(raw.trim())
@@ -296,6 +356,7 @@ export class CallTurn {
     this.#flush()
     this.#router.caption(text)
     this.#schedule()
+    this.#prepare()
   }
   /** An official model may answer from its own chat memory without calling
    * DSH. Only play a lookup reply backed by a matching, acknowledged tool.
@@ -400,6 +461,7 @@ export class CallTurn {
         if (this.#deciding && this.#valid()) {
           this.#deciding = false
           if (this.#router.statusQuery?.(this.#text)) this.#query = 'status'
+          else if (this.#router.resultQuery?.(this.#text)) this.#query = 'history'
           this.#local =
             !!this.#router.localOnly?.(this.#text) ||
             outcome === 'cancelling' ||
@@ -440,7 +502,8 @@ export class CallTurn {
             (action.name === 'dsh_route' && !!summary)) &&
           state !== 'blocked'
         : !!this.#query &&
-          action.name === 'dsh_result' &&
+          (action.name === 'dsh_result' ||
+            (action.name === 'dsh_route' && !!summary && state === 'running')) &&
           (!!summary || (state !== 'complete' && state !== 'blocked'))
     // Discard anything spoken before an accepted task. Only packets
     // arriving during or after the matching MCP acknowledgement may play.
@@ -481,9 +544,7 @@ export class CallTurn {
   }
   close() {
     this.#closed = true
-    this.#verify.abort()
-    this.#evidence?.fill(0)
-    this.#evidence = undefined
+    this.#discard()
     this.#said = ''
     this.#buffer.length = 0
     clearTimeout(this.#deadline)

@@ -8,6 +8,9 @@ import { desktopProgram, viewKey, type DesktopMove, type DesktopPin } from './de
 import { localOpenSupported, openProgram, openTarget, openedMessage } from './desktop-open.ts'
 import { DesktopPlan, localStream, openTool, batchTool, type LoopRequest } from './desktop-plan.ts'
 import { controlProgram, type ControlBatch } from './control-program.ts'
+import { siteRequest, type SiteRequest } from './site-request.ts'
+import { siteProgram } from './site-program.ts'
+import { siteReply, updatedControl } from './batch-receipt.ts'
 import { WebReview, reviewGuide } from './web-review.ts'
 import type { Agent, VisionServices } from './vision-host.ts'
 
@@ -35,7 +38,7 @@ type Action = {
   plan?: DesktopPlan
   visible?: boolean
   move?: DesktopMove
-  batch?: ControlBatch
+  batch?: ControlBatch | SiteRequest
   open?: ReturnType<typeof openTarget>
   selected?: boolean
   until: number
@@ -90,9 +93,7 @@ function batchReply(content: unknown[], batch: ControlBatch) {
       ? start + '已向指定控件发送点击，尚未确认后续页面结果。'
       : undefined
   if (status === 'updated')
-    return batch.press && n === batch.moves.length
-      ? start + '已点击指定控件，观察到同一窗口的控件发生变化。'
-      : undefined
+    return batch.press && n === batch.moves.length ? start + updatedControl : undefined
   const reason =
     status === 'missing'
       ? '没有找到目标控件。'
@@ -165,7 +166,7 @@ export class DesktopFlow {
       return
     const block = one.content[0]
     if (!isRecord(block) || block.type !== 'text' || typeof block.text !== 'string') return
-    const request = desktopRequest(block.text)
+    const request = desktopRequest(block.text, true)
     if (
       !request ||
       this.#lifetime.aborted ||
@@ -197,7 +198,9 @@ export class DesktopFlow {
     const input = this.#request(agent, message)
     if (!input) return
     const open = openTarget(input.request, input.text)
-    const batch = input.request.batch
+    const batch =
+      input.request.batch ??
+      (input.id.startsWith('xz-desktop-fast-') ? siteRequest(input.request, input.text) : undefined)
     if ((!open && !input.id.startsWith('xz-desktop-fast-')) || !this.#canRun(agent)) return
     this.#pending.set(agent, {
       action: { turn, open, batch, until: Date.now() + 90000, abort: new AbortController() },
@@ -260,7 +263,15 @@ export class DesktopFlow {
       advice.push(
         '如有已验证的站内搜索入口可直接导航。否则仅当该站点文档中有唯一搜索框时，才把聚焦、输入和搜索合并。在目标不明确时不要猜网址或输入到地址栏。',
       )
-    if (action.batch)
+    if (request.resultIndex)
+      advice.push(
+        '本轮序号指网页搜索结果。先复核目标站点、搜索词和当前结果列表，按自然结果顺序排除广告。仅在序号对应唯一可见结果时打开一次并复核，不得打开会话附件。信息不足时先询问。',
+      )
+    if (action.batch && 'site' in action.batch)
+      advice.push(
+        '优先用一次 xiaozhi_dive_control_batch 访问本轮指定的站点。只有工具明确返回不支持且未发出任何动作时才按原话继续。其他情况禁止重试。',
+      )
+    else if (action.batch)
       advice.push(
         '优先通过一次 xiaozhi_dive_control_batch 定位并执行原话中明确指定的控件操作。出现歧义、权限中止或回执不完整时，停止并说明，不得用坐标或按键重试。',
       )
@@ -467,7 +478,7 @@ export class DesktopFlow {
       const failure = action.batch ? batchFailed : open ? notOpened : unverified
       const program = action.batch
         ? {
-            code: controlProgram(action.batch),
+            code: 'site' in action.batch ? siteProgram(action.batch) : controlProgram(action.batch),
             timeoutMs: 80000,
             description: '在 DSH 授权的唯一窗口内核对并执行指定动作，逐步验证，遇到变化立即停止。',
           }
@@ -520,10 +531,11 @@ export class DesktopFlow {
         if (!isRecord(result) || result.isError !== false || !Array.isArray(result.content))
           throw Error(failure)
         if (action.batch) {
-          const reply = batchReply(result.content, action.batch)
+          const site = 'site' in action.batch ? siteReply(result.content, action.batch) : undefined
+          const reply = 'site' in action.batch ? site?.text : batchReply(result.content, action.batch)
           if (!reply) throw Error(failure)
           if (batch.concluded) exec.concludeTurn?.()
-          action.plan?.batchResult(reply)
+          action.plan?.batchResult(site?.defer ? undefined : reply)
           action.visible = true
           return reply
         }
@@ -560,11 +572,14 @@ export class DesktopFlow {
     const entry = {
       ...this.#definition,
       name,
-      description: action.batch
-        ? 'Run the exact control actions requested for one named window through DSH. Check every scroll. Stop on ambiguity. Never retry or replace with coordinates.'
-        : action.open
-          ? 'Open only the native application named in the current request, using DSH consent, and check for a visible window. Do not launch again or change focus.'
-          : 'After verifying the requested browser page with DSH CUA, scroll it once in the user-requested direction and verify movement. Never use for a different task or retry.',
+      description:
+        action.batch && 'site' in action.batch
+          ? 'Use DSH to visit the one requested site and verify its page or search results. Never repeat a dispatched action.'
+          : action.batch
+            ? 'Run the exact control actions requested for one named window through DSH. Check every scroll. Stop on ambiguity. Never retry or replace with coordinates.'
+            : action.open
+              ? 'Open only the native application named in the current request, using DSH consent, and check for a visible window. Do not launch again or change focus.'
+              : 'After verifying the requested browser page with DSH CUA, scroll it once in the user-requested direction and verify movement. Never use for a different task or retry.',
       execute: async (args: unknown, exec: Execution) => {
         if (
           exec.agent !== agent ||

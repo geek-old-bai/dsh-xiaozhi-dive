@@ -12,10 +12,13 @@ const metrics = [
   'classifiedMs', // local routing, if measured before submission
   'acceptedMs', // submit to the first evidence of acceptance (ack or user/message)
   'queueMs', // acceptance to matching user/message
+  'modelStreamMs', // accumulated first-to-last chunk spans, only metered model streams
   'firstToolMs', // user/message to first CUA call
   'firstReturnMs', // user/message to first CUA result, including errors
+  'toolMs', // union of CUA call-to-result intervals; missing if a call has no result
   'waitingMs', // union of intervals spent waiting for a user decision
   'runMs', // user/message to turn end, including waitingMs, excluding queueMs
+  'totalMs', // submit to turn end, including acceptance, queueing and user decisions
 ] as const
 type Metric = (typeof metrics)[number]
 type Sample = Partial<Record<Metric, number>> & { failed: number; cancelled: number; toolFailed: number }
@@ -44,6 +47,8 @@ function sample(value: unknown): value is Sample {
     v.waitingMs !== undefined &&
     v.runMs !== undefined &&
     v.waitingMs <= v.runMs &&
+    (v.totalMs === undefined || v.totalMs >= Math.max(v.runMs, v.acceptedMs, v.queueMs)) &&
+    (v.toolMs === undefined || (v.firstReturnMs !== undefined && v.toolMs <= v.runMs)) &&
     (v.firstToolMs === undefined || v.firstToolMs <= v.runMs) &&
     (v.firstReturnMs === undefined ||
       (v.firstToolMs !== undefined && v.firstReturnMs >= v.firstToolMs && v.firstReturnMs <= v.runMs))
@@ -102,11 +107,44 @@ export function desktopTimingStats(store = local()) {
 type Request = { sent: number; accepted?: number; classifiedMs?: number }
 type Active = {
   id: string
+  sent: number
   start: number
   wait?: number
   waiting: number
   calls: number
+  toolStart?: number
+  toolTime: number
+  invalidStream?: boolean
   row: Sample
+}
+
+// DSH packs successive deltas as time0 followed by relative gaps. Read
+// only timestamp fields; never expand, concatenate or retain the contents.
+function streamSpan(records: unknown): number | undefined {
+  if (!Array.isArray(records) || !records.length) return
+  let start: number | undefined, last: number | undefined
+  let chunks = 0
+  for (const item of records) {
+    if (!item || typeof item !== 'object') return
+    const raw = item.type === 'chunk'
+    const time = raw ? item.time : item.time0
+    if (!valid(time) || !Number.isSafeInteger(time) || (last !== undefined && time < last)) return
+    start ??= time
+    last = time
+    chunks++
+    if (raw) continue
+    if (
+      !['text-chunks', 'reasoning-chunks', 'tool-call-chunks'].includes(item.type) ||
+      !Array.isArray(item.dt)
+    )
+      return
+    for (const gap of item.dt) {
+      if (!valid(gap) || !Number.isSafeInteger(gap) || !valid(last + gap)) return
+      last += gap
+      chunks++
+    }
+  }
+  if (start !== undefined && last !== undefined && chunks > 1) return last - start
 }
 
 /** Per session. Identifiers and raw monotonic clock values never enter storage. */
@@ -152,9 +190,11 @@ export class DesktopTimings {
     const accepted = item.accepted ?? start
     this.#active = {
       id,
+      sent: item.sent,
       start,
       waiting: 0,
       calls: 0,
+      toolTime: 0,
       row: {
         classifiedMs: item.classifiedMs,
         acceptedMs: Math.round(accepted - item.sent),
@@ -164,6 +204,29 @@ export class DesktopTimings {
         toolFailed: 0,
       },
     }
+  }
+  stream(records: unknown, usage: unknown) {
+    const a = this.#active
+    // The local planner also emits assistant frames, without token usage.
+    if (
+      !a ||
+      a.invalidStream ||
+      !usage ||
+      typeof usage !== 'object' ||
+      !('outputTokens' in usage) ||
+      !valid(usage.outputTokens) ||
+      !Number.isSafeInteger(usage.outputTokens) ||
+      !usage.outputTokens
+    )
+      return
+    const span = streamSpan(records)
+    const previous = a.row.modelStreamMs ?? 0
+    if (span === undefined || !valid(previous + span)) {
+      a.invalidStream = true
+      delete a.row.modelStreamMs
+      return
+    }
+    a.row.modelStreamMs = previous + span
   }
   pending(wait: boolean) {
     const a = this.#active
@@ -178,6 +241,7 @@ export class DesktopTimings {
     if (!a) return
     const t = this.#time()
     if (t === undefined) return
+    if (!a.calls) a.toolStart = t
     a.calls++
     a.row.firstToolMs ??= Math.round(t - a.start)
   }
@@ -187,6 +251,10 @@ export class DesktopTimings {
     const t = this.#time()
     if (t === undefined) return
     a.calls--
+    if (!a.calls && a.toolStart !== undefined) {
+      a.toolTime += t - a.toolStart
+      a.toolStart = undefined
+    }
     a.row.firstReturnMs ??= Math.round(t - a.start)
     if (!ok) a.row.toolFailed = 1
   }
@@ -197,6 +265,8 @@ export class DesktopTimings {
     const end = this.#time()
     if (end === undefined) return
     a.row.runMs = Math.round(end - a.start)
+    a.row.totalMs = Math.round(end - a.sent)
+    if (!a.calls && a.row.firstReturnMs !== undefined) a.row.toolMs = Math.round(a.toolTime)
     a.row.waitingMs = Math.round(a.waiting + (a.wait === undefined ? 0 : end - a.wait))
     a.row.failed = Number(outcome === 'failed')
     a.row.cancelled = Number(outcome === 'cancelled')

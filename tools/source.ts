@@ -15,8 +15,8 @@ export function resolveClient(root: string, mode: string) {
   if (!dev && mode !== '--release') throw Error('Specify --dev or --release')
   let source = resolve(root, '../dsh-xiaozhi-client')
   if (!dev) {
-    // Only use the pinned source for compile-time imports. The actual client
-    // runs as a top-level DSH plugin, never as a transitive Git dependency.
+    // Compile the embedded client from this exact checkout. An optional
+    // standalone installation is never a transitive Git dependency.
     const spec = manifest(root).xiaozhiClientSource
     const commit = spec.split('#')[1]
     if (!/^[0-9a-f]{40}$/.test(commit) || spec !== 'git+' + url + '#' + commit)
@@ -43,8 +43,8 @@ export function resolveClient(root: string, mode: string) {
     pkg.name !== client ||
     pkg.version !== expected ||
     !existsSync(join(source, 'src/service.ts')) ||
-    (dev && (!existsSync(join(source, 'dist/client.js')) || !existsSync(join(source, 'dist/index.js'))))
+    !existsSync(join(source, 'scripts/voice-build.ts'))
   )
-    throw Error('Expected a built ' + client + ' ' + expected + ' in ' + source)
+    throw Error('Expected ' + client + ' ' + expected + ' sources in ' + source)
   return { source, dev }
 }

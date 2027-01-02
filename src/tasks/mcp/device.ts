@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: MIT
 // https://github.com/geek-old-bai/dsh-xiaozhi-dive
 
-import { recallQuery, progressQuestion } from '../dsh/recall.ts'
+import { liveQuestionScope, recallQuery, progressQuestion } from '../dsh/recall.ts'
 import { safeSummary } from '../dsh/summary.ts'
 import { mergeSpeech } from '../device/call-turn.ts'
 import { answerFor, answers, shareable, type Reply, type ToolName } from './contract.ts'
+import { contextReply } from './context.ts'
 
 /** One turn, one accepted transcript. MCP arguments never authorize a summary. */
 export class Disclosure {
@@ -15,6 +16,7 @@ export class Disclosure {
   #readout: boolean
   #shared = false
   #open = false
+  #preflight = ''
   constructor(mode: 'current' | 'dsh', readout: boolean) {
     this.#mode = mode
     this.#readout = readout
@@ -28,15 +30,22 @@ export class Disclosure {
   #clearTranscript() {
     this.#transcript = ''
   }
-  finish() {
+  finish(context?: unknown) {
+    if (this.#open) return
+    if (this.#mode === 'current' && !this.#readout) this.#preflight = contextReply(context)
     this.#open = true
   }
+  get preflight() {
+    return this.#preflight
+  }
   allows(name: ToolName) {
+    if (name === 'dsh_context') return this.#open && !!this.#preflight
     return this.#open && (!this.#readout || ['dsh_status', 'dsh_result', 'dsh_route'].includes(name))
   }
   reply(tool: ToolName, value: Reply) {
     const { summary, outcome } = value
     if (
+      tool === 'dsh_context' ||
       !this.allows(tool) ||
       typeof outcome !== 'string' ||
       !Object.hasOwn(answers, outcome) ||
@@ -66,10 +75,21 @@ export class Disclosure {
       ) {
         if (!this.#open || this.#ambiguous || !safeSummary(summary)) return false
         const query = recallQuery(this.#transcript)
+        const scope = liveQuestionScope(this.#transcript)
+        const parallel =
+          this.#mode === 'current' &&
+          !this.#readout &&
+          outcome === 'running' &&
+          (tool === 'dsh_result' || tool === 'dsh_route') &&
+          ((scope === 'previous' && summary.startsWith('上一轮回执。')) ||
+            (scope === 'current' && summary.startsWith('当前进展，')))
         const progress =
           (this.#readout ||
             progressQuestion(this.#transcript) ||
-            (query === 'result' && outcome === 'running' && summary.startsWith('当前进展，'))) &&
+            (query === 'result' &&
+              scope === 'current' &&
+              outcome === 'running' &&
+              summary.startsWith('当前进展，'))) &&
           (tool === 'dsh_status' || tool === 'dsh_result' || tool === 'dsh_route') &&
           ((outcome === 'running' && summary.startsWith('当前进展，')) ||
             (outcome === 'complete' && summary.startsWith('本轮已结束。')))
@@ -78,7 +98,7 @@ export class Disclosure {
           (query === 'result' || query === 'history') &&
           tool === 'dsh_result' &&
           outcome === 'complete'
-        if (!progress && !result) return false
+        if (!progress && !result && !parallel) return false
         this.#clearTranscript()
         this.#shared = true
       } else if (tool !== 'dsh_result' || outcome !== 'complete') return false

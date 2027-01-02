@@ -5,7 +5,7 @@
 import { clientCaption } from '../shared-panel.ts'
 import { customReports, reportsOf } from '../task-reports.ts'
 import { callControl } from '../tasks/dsh/speech.ts'
-import { toBase64 } from '../tasks/native.ts'
+import { localDrawingCheck } from '../tasks/device/local-drawing-check.ts'
 import type { CallReason } from '#core/call-history.ts'
 import type { CallPhase, OfficialCall } from '../tasks/device/live-call.ts'
 import { available, type SessionApi } from './api.ts'
@@ -46,7 +46,7 @@ const labels: Record<CallPhase, string> = {
   waiting: '正在想',
   speaking: '正在回答',
 }
-/** Scope one official call to the very session whose composer was clicked.
+/** A desktop call owns one replaceable DSH session lease at a time.
  * The local narrator can read a filtered excerpt or fixed local feedback. It
  * never receives microphone speech, cloud responses or a conversation log. */
 export function officialControl(
@@ -58,6 +58,8 @@ export function officialControl(
   notice: (text: string, activation: boolean) => void,
 ) {
   let lease: NativeDialogue | undefined, call: OfficialCall | undefined
+  let reroute: ((id: string) => void) | undefined
+  let releaseBinding: (() => void) | undefined
   let feed: ProgressFeed | undefined
   const useCustomFeed = () => customReports(core) && automaticProgress()
   let automaticAnswer: Excerpt | undefined
@@ -125,6 +127,7 @@ export function officialControl(
   function update() {
     if (!lease) return
     feed?.check()
+    const owner = lease
     const offer = lease.offer
     const device = call
     const stop = lease.cancelTask
@@ -139,18 +142,19 @@ export function officialControl(
         })
     }
     const current = !reading && phase === 'ready' && audio?.active ? audio : undefined
-    const armed = current?.wake === 'armed'
+    const paused = (current as (Monitor & { inputPaused?: boolean }) | undefined)?.inputPaused === true
+    const armed = !paused && current?.wake === 'armed'
     const checking = current?.wake === 'checking'
     const welcome = current?.wake === 'open' && greeted
     const caption = clientCaption(core, reply, phase === 'waiting' || phase === 'speaking')
     render({
       phase,
-      robot: robotPose(phase, !!reading, current, welcome),
+      robot: paused ? 'asleep' : robotPose(phase, !!reading, current, welcome),
       preview,
       cancelTask:
         stop && device && phase !== 'connecting' && phase !== 'permission'
           ? () => {
-              if (call !== device || !visible()) return
+              if (lease !== owner || call !== device || !visible()) return
               clearAnswer()
               device.interrupt()
               void stop()
@@ -172,45 +176,48 @@ export function officialControl(
           : undefined,
       state: device?.reconnecting
         ? '语音重连中'
-        : announcing && !reading
-          ? phase === 'speaking'
-            ? '正在播报进展'
-            : '同步任务进展'
-          : reading
-            ? device?.canTalkOverReading
-              ? '本机朗读中 · 可直接插话'
-              : statusOnly
-                ? '提示中 · 暂停收音'
-                : '本机朗读中 · 已暂停收音'
-            : armed
-              ? '待唤醒'
+        : paused
+          ? '已暂停收音'
+          : announcing && !reading
+            ? phase === 'speaking'
+              ? '正在播报进展'
+              : '同步任务进展'
+            : reading
+              ? device?.canTalkOverReading
+                ? '本机朗读中 · 可直接插话'
+                : statusOnly
+                  ? '提示中 · 暂停收音'
+                  : '本机朗读中 · 已暂停收音'
+              : armed
+                ? '待唤醒'
+                : checking
+                  ? '正在匹配唤醒词'
+                  : welcome
+                    ? '已唤醒，请说'
+                    : labels[phase],
+      hint:
+        device?.reconnecting || paused
+          ? '已暂停收音，DSH 任务不受影响。恢复后请继续说。'
+          : preparing ||
+            (armed
+              ? wakeHint(current.word, current.feedback)
               : checking
-                ? '正在匹配唤醒词'
+                ? '正在本机确认，尚未向小智发送语音。'
                 : welcome
-                  ? '已唤醒，请说'
-                  : labels[phase],
-      hint: device?.reconnecting
-        ? '已暂停收音，DSH 任务不受影响。恢复后请继续说。'
-        : preparing ||
-          (armed
-            ? wakeHint(current.word, current.feedback)
-            : checking
-              ? '正在本机确认，尚未向小智发送语音。'
-              : welcome
-                ? current.wakeReply === 'playing'
-                  ? '小智正在回应，直接说任务就能插话。'
-                  : current.wakeReply === 'voiced'
-                    ? '小智已语音回应，可以直接说任务。'
-                    : current.wakeReply === 'fallback'
-                      ? '小智暂未出声，已在本机唤醒。请说任务。'
-                      : current.wakeReply === 'waiting'
-                        ? '已识别唤醒词。可以直接说任务，不必等回答。'
-                        : '现在说指令，例如“创建一个 3D 小车”。'
-                : undefined),
+                  ? current.wakeReply === 'playing'
+                    ? '小智正在回应，直接说任务就能插话。'
+                    : current.wakeReply === 'voiced'
+                      ? '小智已语音回应，可以直接说任务。'
+                      : current.wakeReply === 'fallback'
+                        ? '小智暂未出声，已在本机唤醒。请说任务。'
+                        : current.wakeReply === 'waiting'
+                          ? '已识别唤醒词。可以直接说任务，不必等回答。'
+                          : '现在说指令，例如“创建一个 3D 小车”。'
+                  : undefined),
       wakeNow:
         armed && device && device.wakeNow
           ? () => {
-              if (device === call && visible()) device.wakeNow()
+              if (lease === owner && device === call && visible()) device.wakeNow()
             }
           : undefined,
       me: offer?.text ?? me,
@@ -224,6 +231,9 @@ export function officialControl(
     const previous = lease
     if (!previous) return
     lease = undefined
+    releaseBinding?.()
+    releaseBinding = undefined
+    reroute = undefined
     feed?.close()
     feed = undefined
     announcing = false
@@ -242,19 +252,15 @@ export function officialControl(
     render()
     if (message && visible()) notice(message, activation)
   }
-  async function toggle() {
-    if (lease) return close('已挂断小智，DSH 任务继续。')
-    if (!visible()) return
-    if (!available(api) || !core.callCurrent)
-      return notice('请保存工作后完全退出并重开 DSH，加载小智通话插件。', false)
-    phase = 'connecting'
-    const link = (lease = new NativeDialogue(api, sessionId, undefined, {
-      visible,
+  function attach(services: SessionApi, id: string, switched = false) {
+    const link: NativeDialogue = new NativeDialogue(services, id, undefined, {
+      switched,
+      visible: () => lease === link && visible(),
       get classify() {
         return useIntentModel() ? classifyWithSession : undefined
       },
       close(message, cause) {
-        close(message, false, cause ?? 'session')
+        if (lease === link) close(message, false, cause ?? 'session')
       },
       stateChanged() {
         if (lease === link) update()
@@ -293,7 +299,7 @@ export function officialControl(
         }
       },
       consumed(value) {
-        feed?.consumed(value)
+        if (lease === link) feed?.consumed(value)
       },
       preview(value) {
         if (lease !== link) return
@@ -327,7 +333,7 @@ export function officialControl(
           update()
         }
       },
-    }))
+    })
     feed = new ProgressFeed({
       ready: () =>
         useCustomFeed() &&
@@ -416,10 +422,61 @@ export function officialControl(
         }
       },
     })
+    return link
+  }
+  async function toggle() {
+    if (lease) return close('已挂断小智，DSH 任务继续。')
+    if (!visible() || !sessionId) return
+    if (!available(api) || !core.callCurrent)
+      return notice('请保存工作后完全退出并重开 DSH，加载小智通话插件。', false)
+    phase = 'connecting'
+    const services = api
+    let link = (lease = attach(services, sessionId))
+    let connected = false
+    let speakingTo: NativeDialogue | undefined
+    // A suspended workspace may never resolve ref.ready. Switching chats
+    // must also unblock any waiter for the old destination.
+    const connect = (target: NativeDialogue) =>
+      new Promise<boolean>((resolve) => {
+        releaseBinding = () => resolve(false)
+        void target.connect().then(resolve, () => resolve(false))
+      })
+    let binding = connect(link)
+    reroute = (id) => {
+      // Invalidate turns before the audio reset and before awaiting B. The
+      // old task remains owned by DSH, never cancel it on navigation.
+      const old = link
+      releaseBinding?.()
+      connected = false
+      speakingTo = undefined
+      speechTurn++
+      feed?.close()
+      clearAnswer()
+      announcing = false
+      link = lease = attach(services, id, true)
+      old.dispose()
+      call?.interrupt()
+      me = reply = task = ''
+      const target = link
+      binding = id ? connect(target) : Promise.resolve(false)
+      update()
+      void binding.then((ready) => {
+        if (lease !== target) return
+        connected = ready
+        if (!ready) task = '请先选择一个可用的 DSH 会话。'
+        update()
+      })
+    }
     update()
     timeout = window.setTimeout(() => close('会话连接超时，未开启小智。'), 15000)
-    const ok = await link.connect()
+    let pending = binding
+    let ok = await pending
+    while (lease === link && pending !== binding) {
+      pending = binding
+      ok = await pending
+    }
     if (lease !== link) return
+    connected = ok
     window.clearTimeout(timeout)
     if (!ok || !visible()) return close('当前 DSH 会话不可用，未开启小智。')
     try {
@@ -443,10 +500,7 @@ export function officialControl(
         audio = status
         update()
       }, observer.signal)
-      // Warm the verified on-device recognizer alongside the call. The first
-      // short noun should not spend its whole verification budget loading it.
-      // This request contains no audio and never falls back to Windows.
-      void core.speech({ op: 'companion-info', asr: 'sensevoice' }, observer.signal).catch(() => {})
+      const drawingCheck = localDrawingCheck(core, observer.signal, () => lease === link && visible())
       // Finish any first-run model downloads before occupying a bound device.
       await core.prepareVoice?.(observer.signal, (value) => {
         if (lease === link) {
@@ -461,8 +515,11 @@ export function officialControl(
       preparing = ''
       const device = (call = core.callCurrent({
         live: () => lease === link && visible(),
+        context: () =>
+          lease === link && speakingTo === link && connected && visible() ? link.turnContext() : undefined,
         waitForDecision: true,
         interrupted: () => {
+          speakingTo = undefined
           speechTurn++
           link.abandonResult()
         },
@@ -484,6 +541,7 @@ export function officialControl(
         },
         localOnly: (raw) => link.localOnly(raw),
         statusQuery: (raw) => link.statusQuery(raw),
+        resultQuery: (raw) => link.resultQuery(raw),
         state(next) {
           phase = next
           update()
@@ -508,9 +566,10 @@ export function officialControl(
         },
         begin(fragment?: string) {
           speechTurn++
+          speakingTo = sessionId ? link : undefined
           announcing = false
           clearAnswer()
-          link.begin(fragment)
+          speakingTo?.begin(fragment)
           greeted = false
           me = reply = task = ''
         },
@@ -522,9 +581,27 @@ export function officialControl(
           update()
         },
         async heard(text) {
+          const target = speakingTo
+          if (!target || target !== link || lease !== target) return 'blocked'
           const activeTurn = speechTurn
-          const result = await link.official(text)
-          if (lease === link && activeTurn === speechTurn) {
+          if (!connected) {
+            // A command must not replay long after the speaker has moved on.
+            let timer = 0
+            const deadline = new Promise<false>((resolve) => {
+              timer = window.setTimeout(() => resolve(false), 3000)
+            })
+            const ready = await Promise.race([binding, deadline])
+            window.clearTimeout(timer)
+            if (lease !== target || activeTurn !== speechTurn) return 'blocked'
+            if (!ready) {
+              speakingTo = undefined
+              task = '本句未发给 DSH。'
+              update()
+              return 'blocked'
+            }
+          }
+          const result = await target.official(text)
+          if (lease === target && activeTurn === speechTurn) {
             queried = result
             if (result && callControl(text).kind === 'cancel' && !answer && task) {
               statusOnly = true
@@ -532,17 +609,10 @@ export function officialControl(
             }
             if (!task && result === undefined) task = '本句未发给 DSH。'
             update()
-          }
+          } else return 'blocked'
           return result
         },
-        async localTranscript(clip, signal) {
-          if (lease !== link || signal.aborted) return
-          const data = toBase64(new Uint8Array(clip.buffer, clip.byteOffset, clip.byteLength))
-          // Do not use command grammars for corroboration; they can turn a
-          // bare topic into a lesson command. Only use unconstrained ASR.
-          const local = await core.speech({ op: 'transcribe', data, asr: 'sensevoice' }, signal)
-          return local.ok && lease === link && !signal.aborted ? local.text : undefined
-        },
+        ...drawingCheck,
         retry({ text, speak }) {
           if (
             lease !== link ||
@@ -577,7 +647,8 @@ export function officialControl(
           task = '未收到小智转写，未提交给 DSH，请再说一次。'
           update()
         },
-        report: (action, text, result) => link.report(action, text, result),
+        report: (action, text, result) =>
+          speakingTo === link && connected ? link.report(action, text, result) : 'blocked',
         ended: (reason, activate) => {
           if (lease === link) close(reason, activate)
         },
@@ -591,6 +662,11 @@ export function officialControl(
   return {
     toggle,
     close,
+    select(id: string) {
+      if (sessionId === id) return
+      sessionId = id
+      reroute?.(id)
+    },
     interrupt: () => {
       lease?.revokeVoice()
       clearAnswer()

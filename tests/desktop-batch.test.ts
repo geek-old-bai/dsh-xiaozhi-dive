@@ -9,6 +9,8 @@ import { parseBatch } from '../src/dsh/control-request.ts'
 import { DesktopFlow, type DesktopHost } from '../src/dsh/desktop-host.ts'
 import { batchTool, openTool } from '../src/dsh/desktop-plan.ts'
 import { desktopRequest } from '../src/dsh/desktop-request.ts'
+import { siteRequest, validSiteRequest } from '../src/dsh/site-request.ts'
+import { siteProgram } from '../src/dsh/site-program.ts'
 import { conversation } from './conversation-fixture.ts'
 import type { Agent } from '../src/dsh/vision-host.ts'
 
@@ -186,7 +188,7 @@ function fixture(text = page, fast = true) {
     messages.push(notice)
     return notice.content[0].text
   }
-  const read = async (step: number) => {
+  const read = async (step: number, fallback = false) => {
     if (step !== 1) flow.accept(agent, 1, [], { step, signal })
     const request = Object.freeze({
       sessionId: agent.id,
@@ -195,7 +197,11 @@ function fixture(text = page, fast = true) {
       tools: toolStep.declarations.map(({ name }) => ({ name })),
     })
     const blocks: Block[] = []
-    for await (const event of flow.stream(request, () => assert.fail('unexpected model call'))) {
+    async function* model() {
+      assert.ok(fallback, 'unexpected model call')
+      yield { type: 'block-end', block: { type: 'text', text: 'model' } }
+    }
+    for await (const event of flow.stream(request, model)) {
       const frame = event as { type: string; block: Block }
       if (frame.type === 'block-end') blocks.push(frame.block)
     }
@@ -245,6 +251,92 @@ function fixture(text = page, fast = true) {
     load,
   }
 }
+
+test('站点快速操作只从完整原话选择固定 HTTPS 路径，模型不传网址或关键词', async () => {
+  for (const [text, url, browser] of [
+    ['用 Edge 打开百度', 'https://www.baidu.com/', 'Edge'],
+    [
+      '用 Chrome 打开小红书搜索纸飞机',
+      'https://www.xiaohongshu.com/search_result?keyword=' + encodeURIComponent('纸飞机'),
+      'Chrome',
+    ],
+    ['在 B 站搜索折纸', 'https://search.bilibili.com/all?keyword=' + encodeURIComponent('折纸'), 'auto'],
+    ['在百度搜索TypeScript API', 'https://www.baidu.com/s?wd=TypeScript%20API', 'auto'],
+    ['打开小红书', 'https://www.xiaohongshu.com/', 'auto'],
+    ['打开哔哩哔哩', 'https://www.bilibili.com/', 'auto'],
+  ]) {
+    const request = siteRequest(desktopRequest(text)!, text)
+    assert.ok(request, text)
+    assert.equal(request.url, url)
+    assert.equal(request.browser, browser)
+    assert.equal(validSiteRequest({ ...request, url: url + '#other' }), false)
+    const r = fixture(text)
+    assert.equal(r.entry.name, batchTool)
+    assert.match(r.accept(), /xiaozhi_dive_control_batch/u)
+    const ticket = await r.load()
+    const exec = { ...r.exec, callId: ticket.id }
+    await assert.rejects(r.entry.execute({ url }, exec))
+    r.state.marker = request.query ? 'XZSITE_results_END' : 'XZSITE_opened_END'
+    const answer = await r.entry.execute({}, exec)
+    assert.match(answer, /已核实/u)
+    assert.equal(JSON.parse(r.state.programs[0].calls[0].arguments).code, siteProgram(request))
+    r.record(ticket, answer)
+    assert.deepEqual(await r.read(3), { type: 'text', text: answer })
+    await assert.rejects(r.entry.execute({}, exec))
+    assert.equal(r.state.programs.length, 1)
+    assert.equal(fixture(text, false).entries.length, 0)
+  }
+})
+
+test('不替换指定浏览器，不把客户端、复合任务或含敏感内容的指令拼成网址', () => {
+  for (const text of [
+    '用 Safari 打开百度',
+    '用 Firefox 打开小红书',
+    '打开小红书客户端',
+    '切换到小红书',
+    '打开百度然后返回',
+    '打开知乎',
+    '打开小红书搜索折纸，查看前三页并总结',
+    '打开小红书，搜索纸飞机，点开第一个结果',
+    '打开百度搜索密码123456',
+    '不要打开小红书',
+    '打开百度，再帮我付款',
+    '在百度搜索http://example.invalid',
+  ]) {
+    assert.equal(fixture(text).entries.length, 0, text)
+  }
+})
+
+test('站点快速操作仅在未发动作且回执持久化后回到 DSH，导航未确认和权限问题均不重试', async () => {
+  for (const status of [
+    'unsupported',
+    'navigated',
+    'pending',
+    'blocked',
+    'ambiguous',
+    'changed',
+    'unverified',
+  ]) {
+    const r = fixture('在百度搜索折纸')
+    r.accept()
+    const ticket = await r.load()
+    r.state.marker = 'XZSITE_' + status + '_END'
+    const answer = await r.entry.execute({}, { ...r.exec, callId: ticket.id })
+    r.record(ticket, answer)
+    const defer = status === 'unsupported'
+    assert.deepEqual(await r.read(3, defer), { type: 'text', text: defer ? 'model' : answer })
+    assert.doesNotMatch(answer, /已核实指定站点/u)
+    assert.equal(r.state.programs.length, 1)
+    assert.deepEqual(r.flow.getAll(r.agent), [])
+  }
+  for (const status of ['opened', 'results_END XZSITE_blocked', 'invalid']) {
+    const r = fixture('在百度搜索折纸')
+    r.accept()
+    const ticket = await r.load()
+    r.state.marker = 'XZSITE_' + status + '_END'
+    await assert.rejects(r.entry.execute({}, { ...r.exec, callId: ticket.id }))
+  }
+})
 
 test('DSH 领取并冻结相同无参工具，技能回执前、错误票据、改参及工具替换均无法派发', async () => {
   const r = fixture()

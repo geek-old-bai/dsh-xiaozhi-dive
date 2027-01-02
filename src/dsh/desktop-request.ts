@@ -17,8 +17,8 @@ export function newDesktopId() {
 }
 
 export const missingPage = '未确认当前网页，请先说要打开哪个网站。'
-export function desktopRequest(text: string) {
-  const intent = desktopIntent(text)
+export function desktopRequest(text: string, searchContext = false) {
+  const intent = desktopIntent(text, searchContext)
   if (!intent || personalDisclosure(text)) return
   // A polite opening verb is sensitive for sharing in a summary. Here we
   // only match an exact user request locally, without rewriting its payload.

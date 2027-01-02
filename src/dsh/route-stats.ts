@@ -3,6 +3,7 @@
 // https://github.com/geek-old-bai/dsh-xiaozhi-dive
 
 import type { RouteLabel } from './intent-contract.ts'
+import type { DiveRoute } from '../../types/api.d.ts'
 import { readSetting } from '../settings-storage.ts'
 
 export const layers = ['rule', 'context', 'model'] as const
@@ -58,7 +59,7 @@ function save(data: Stats) {
   }
 }
 /** Local aggregate only. No transcript, summary, model payload or session identifier. */
-export function traceRoute() {
+export function traceRoute(onDecision?: (decision: DiveRoute) => void) {
   const start = performance.now()
   let finished = false
   return (
@@ -82,6 +83,7 @@ export function traceRoute() {
       reviewed: false,
     }
     save(data)
+    onDecision?.({ layer: tier, label, elapsedMs: elapsed })
   }
 }
 export function routeStats() {

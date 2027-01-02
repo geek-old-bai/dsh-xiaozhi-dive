@@ -12,6 +12,7 @@ export type ControlBatch = {
 }
 
 type Request = Omit<ControlBatch, 'app'> & { aliases: string[]; browser: boolean }
+type Dispatch = { dispatched: boolean; foregroundChanged?: boolean | null }
 type Status =
   | 'moved'
   | 'pressed'
@@ -44,20 +45,21 @@ type Cua = {
       windowId: string
       getAccessibilityTree(options: { details: true; showDiff: false }): Promise<string>
       listActions(id: string): Promise<string[]>
-      performAction(
-        id: string,
-        name: string,
-        argument?: string,
-      ): Promise<{
-        dispatched: boolean
-        foregroundChanged?: boolean | null
-      }>
+      performAction(id: string, name: string, argument?: string): Promise<Dispatch>
+      scroll(options: {
+        normalized: true
+        x: number
+        y: number
+        deltaLinesX: 0
+        deltaLinesY: number
+      }): Promise<Dispatch>
     }>
   }>
 }
 
-// Serialized into one DSH CUA call. No screenshots, coordinates as input,
-// implicit foreground activation, or replay after an uncertain dispatch.
+// Serialized into one DSH CUA call. Only macOS scroll takes a position,
+// derived inside this call from the latest window AX tree. No screenshots,
+// caller-supplied coordinates, activation, or replay of an uncertain input.
 async function execute(cua: Cua, req: Request, key: typeof viewKey) {
   let moved = 0
   let pending = false
@@ -75,9 +77,11 @@ async function execute(cua: Cua, req: Request, key: typeof viewKey) {
     }
     const caps = await allowed()
     const mac = caps.platform === 'macos'
-    const methods = ['listApps', 'getApp', 'listWindows', 'getState', 'listActions', 'performAction']
+    const methods = ['listApps', 'getApp', 'listWindows', 'getState']
+    if (!mac || req.press) methods.push('listActions', 'performAction')
+    if (mac && req.moves.length) methods.push('scroll')
     if (!methods.every((m) => caps.methods.includes(m))) stop('unsupported')
-    if (mac ? req.moves.length : caps.platform !== 'windows') stop('unsupported')
+    if (!mac && caps.platform !== 'windows') stop('unsupported')
 
     const matches = (name?: string | null) =>
       !!name &&
@@ -106,6 +110,7 @@ async function execute(cua: Cua, req: Request, key: typeof viewKey) {
     const start = await current()
     const win = await app.getWindow(start.id)
     if (win.windowId !== start.id) stop('changed')
+    if (mac && req.moves.length && typeof win.scroll !== 'function') stop('unsupported')
     async function guard(afterPress = false) {
       await allowed()
       const now = await current()
@@ -155,9 +160,10 @@ async function execute(cua: Cua, req: Request, key: typeof viewKey) {
       }
       const ids = new Set<string>()
       const positions = new Map<string, number>()
+      const anchors = new Map<string, number[] | null>()
       const visibleRows: string[] = []
       const targets: { id: string; row: string; enabled: boolean }[] = []
-      const parents: { depth: number; disabled: boolean }[] = []
+      const parents: { depth: number; disabled: boolean; scrollFrame?: number[]; nested: boolean }[] = []
       let doc: { id: string; row: string; depth: number } | undefined
       let inPage = !req.browser
       let menuBar = false
@@ -192,13 +198,18 @@ async function execute(cua: Cua, req: Request, key: typeof viewKey) {
         )
           stop('ambiguous')
         while (parents.length && parents[parents.length - 1].depth >= depth) parents.pop()
-        const disabled = !!parents.at(-1)?.disabled || /\bdisabled\b/u.test(flags)
-        parents.push({ depth, disabled })
         if (doc && depth <= doc.depth) inPage = false
+        const parent = parents.at(-1)
+        const disabled = !!parent?.disabled || /\bdisabled\b/u.test(flags)
+        const nested =
+          !!parent?.nested ||
+          (mac && inPage && /^(?:AXScrollArea|AXList|AXTable|AXOutline|AXTextArea|AXComboBox)$/u.test(type))
+        const scrollFrame = mac && type === 'AXScrollArea' ? box(row) : parent?.scrollFrame
+        parents.push({ depth, disabled, nested, scrollFrame })
         if (req.browser && type === (mac ? 'AXWebArea' : 'Document')) {
           if (doc) stop('ambiguous')
           if (disabled) stop('blocked')
-          doc = { id, row, depth }
+          doc = { id, row: scrollFrame ? row + JSON.stringify(scrollFrame) : row, depth }
           const bounds = box(row)
           // Numbered AX trees assign numbers even to non-actionable groups.
           if (!bounds && (!mac || (id && !numbered) || row.endsWith(' bounds=unavailable')))
@@ -209,8 +220,12 @@ async function execute(cua: Cua, req: Request, key: typeof viewKey) {
         }
         if (!inPage) continue
         const bounds = box(row)
-        const visible = !!bounds && inside(bounds, start.area) && inside(bounds, viewport)
-        if (req.press && visible && index) {
+        const visible =
+          !!bounds &&
+          inside(bounds, start.area) &&
+          inside(bounds, viewport) &&
+          (!scrollFrame || inside(bounds, scrollFrame))
+        if ((req.press || (mac && req.moves.length)) && visible && index) {
           // Ignore focus and runtime-id churn. Compare visible labels, values,
           // state and geometry only, never exporting the observed content.
           const content = /^(?: (?:description=|= |value=)?"(?:[^"\\]|\\.)*")*/u.exec(
@@ -218,18 +233,60 @@ async function execute(cua: Cua, req: Request, key: typeof viewKey) {
           )
           visibleRows.push(JSON.stringify([type, flags.replace(/ focused\b/u, ''), content?.[0], bounds]))
         }
-        if (req.moves.length && visible && bounds && id)
-          positions.set(
-            row.slice(0, row.lastIndexOf(' bounds=')) + JSON.stringify([bounds[0], bounds[2], bounds[3]]),
-            bounds[1],
-          )
+        if (req.moves.length && visible && bounds) {
+          if (!mac && id) {
+            positions.set(
+              row.slice(0, row.lastIndexOf(' bounds=')) + JSON.stringify([bounds[0], bounds[2], bounds[3]]),
+              bounds[1],
+            )
+          } else if (
+            mac &&
+            !nested &&
+            !disabled &&
+            /^(?:AXStaticText|AXHeading|AXLink|AXButton|AXImage)$/u.test(type)
+          ) {
+            // AX element numbers can change between reads. Only match unique
+            // named page elements of the same type and horizontal geometry.
+            const label = /^ (?:description=|= )?"((?:[^"\\]|\\.)+)"/u.exec(row.slice(parts[0].length))?.[1]
+            if (label?.trim()) {
+              const token = JSON.stringify([type, label, bounds[0], bounds[2], bounds[3]])
+              anchors.set(token, anchors.has(token) ? null : bounds)
+            }
+          }
+        }
         if (!req.press || type !== role) continue
         const name = /^ (description=)?("(?:[^"\\]|\\.)*")(?= |$)/u.exec(row.slice(parts[0].length))
         if (!name || (!mac && name[1]) || JSON.parse(name[2]) !== req.press.label) continue
         targets.push({ id, row, enabled: !!id && !disabled && visible })
       }
       if (req.browser && !doc) stop('ambiguous')
-      return { doc, positions, targets, root: rows[0], visible: visibleRows.sort().join('\n') }
+      // Use a visible element of this web area, not the window center (which
+      // may be browser chrome or a separate scroll pane). AX bounds are global
+      // points. DSH accepts integer thousandths of this specific window.
+      let point: { x: number; y: number } | undefined
+      let best = Infinity
+      for (const [token, rect] of anchors) {
+        if (!rect) continue
+        const [left, top, width, height] = rect
+        const [wx, wy, ww, wh] = start.area
+        const x = Math.round(((left + width / 2 - wx) * 1000) / ww)
+        const y = Math.round(((top + height / 2 - wy) * 1000) / wh)
+        if (
+          x <= 0 ||
+          y <= 0 ||
+          x >= 1000 ||
+          y >= 1000 ||
+          !inside([wx + (x * ww) / 1000 - 1, wy + (y * wh) / 1000 - 1, 2, 2], rect)
+        )
+          continue
+        positions.set(token, top)
+        const score = Math.abs(x - 500) + Math.abs(y - 500)
+        if (score < best) {
+          point = { x, y }
+          best = score
+        }
+      }
+      return { doc, positions, point, targets, root: rows[0], visible: visibleRows.sort().join('\n') }
     }
     const action = mac ? 'AXPress' : 'Invoke.Invoke'
     const scroll = 'Scroll.ScrollVertical'
@@ -239,15 +296,28 @@ async function execute(cua: Cua, req: Request, key: typeof viewKey) {
     await guard()
     let before = await observe()
     for (const move of req.moves) {
-      if (!before.doc?.id || before.positions.size < 2) stop('unsupported')
-      await supports(before.doc.id, scroll)
+      if (!before.doc || before.positions.size < 2) stop('unsupported')
+      if (mac) {
+        if (!before.point || new Set(before.positions.values()).size < 2) stop('unsupported')
+      } else {
+        if (!before.doc.id) stop('unsupported')
+        await supports(before.doc.id, scroll)
+      }
       await guard()
       pending = true
-      const result = await win.performAction(
-        before.doc.id,
-        scroll,
-        move === 'down' ? 'LargeIncrement' : 'LargeDecrement',
-      )
+      const result = mac
+        ? await win.scroll({
+            normalized: true,
+            x: before.point!.x,
+            y: before.point!.y,
+            deltaLinesX: 0,
+            deltaLinesY: move === 'down' ? -4 : 4,
+          })
+        : await win.performAction(
+            before.doc.id,
+            scroll,
+            move === 'down' ? 'LargeIncrement' : 'LargeDecrement',
+          )
       if (!result.dispatched || result.foregroundChanged === true) stop('unverified')
       let after = await observe()
       await guard()
@@ -266,18 +336,18 @@ async function execute(cua: Cua, req: Request, key: typeof viewKey) {
       }
       if (before.doc.row !== after.doc?.row || before.root !== after.root) stop('unverified')
       // Two independent, stable descendants must have moved together.
-      const shifts = new Set<number>()
+      const shifts = new Map<number, number>()
       let verified = false
       for (const [node, y] of before.positions) {
         const next = after.positions.get(node)
         if (next === undefined) continue
         const shift = Math.round(move === 'down' ? y - next : next - y)
         if (shift <= 0) continue
-        if (shifts.has(shift)) {
+        if (shifts.has(shift) && (!mac || shifts.get(shift) !== y)) {
           verified = true
           break
         }
-        shifts.add(shift)
+        shifts.set(shift, y)
       }
       if (!verified) stop('unverified')
       moved++

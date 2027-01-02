@@ -20,7 +20,20 @@ export function bindClient(core: Core, lifetime: AbortSignal) {
     createPort,
     callCurrent(events: CallEvents) {
       lifetime.throwIfAborted()
-      const call = new OfficialCall(core.openVoice, events, createPort)
+      const desktop = (
+        core as Core & {
+          createDesktopVoice?():
+            | {
+                surface: Pick<
+                  import('#core/call-window.ts').CallWindow,
+                  'retained' | 'verified' | 'computer' | 'warm'
+                >
+                open: ConstructorParameters<typeof OfficialCall>[0]
+              }
+            | undefined
+        }
+      ).createDesktopVoice?.()
+      const call = new OfficialCall(desktop?.open ?? core.openVoice, events, createPort, desktop?.surface)
       const stop = () => call.close('', false, 'unloaded')
       lifetime.addEventListener('abort', stop, { once: true })
       call.signal.addEventListener('abort', () => lifetime.removeEventListener('abort', stop), {

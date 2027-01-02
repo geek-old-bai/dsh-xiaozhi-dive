@@ -86,6 +86,17 @@ const messages = {
     'Na fila',
     '대기열',
   ],
+  modelStreamMs: [
+    '模型输出（首包至末包）',
+    'Model stream, first to last chunk',
+    'モデル出力（最初から最後のチャンク）',
+    'Modelo, del primer al último bloque',
+    'Modèle, du premier au dernier bloc',
+    'Modell, erster bis letzter Block',
+    'Модель, от первого до последнего блока',
+    'Modelo, do primeiro ao último bloco',
+    '모델 출력 (첫 청크부터 마지막 청크까지)',
+  ],
   firstToolMs: [
     '开始至首次 CUA 调用',
     'Start to first CUA call',
@@ -108,6 +119,17 @@ const messages = {
     'Início até o primeiro resultado de CUA',
     '시작부터 첫 CUA 결과까지',
   ],
+  toolMs: [
+    'CUA 工具耗时（并行去重）',
+    'CUA time, overlaps counted once',
+    'CUA 実行時間（重複を除く）',
+    'Tiempo de CUA sin solapamientos',
+    'Durée CUA sans chevauchement',
+    'CUA-Zeit ohne Überschneidungen',
+    'Время CUA без пересечений',
+    'Tempo de CUA sem sobreposições',
+    'CUA 실행 시간 (중복 제외)',
+  ],
   waitingMs: [
     '等待用户',
     'Waiting for you',
@@ -129,6 +151,28 @@ const messages = {
     'Время работы',
     'Execução',
     '실행 시간',
+  ],
+  totalMs: [
+    '提交至本轮结束',
+    'Submission to turn end',
+    '送信からターン終了まで',
+    'Del envío al fin del turno',
+    'De l’envoi à la fin du tour',
+    'Vom Senden bis zum Rundenende',
+    'От отправки до конца хода',
+    'Do envio até o fim do turno',
+    '제출부터 턴 종료까지',
+  ],
+  detail: [
+    '模型输出只累计有用量记录的流，不含首包前等待。各阶段可能重叠，缺少数据时显示“—”。',
+    'Only metered model streams count. Time before the first chunk is excluded. Stages may overlap. A dash means no data.',
+    '使用量の記録があるモデル出力のみを集計し、最初のチャンクまでの待ち時間は含めません。各段階は重複する場合があります。「—」はデータなしです。',
+    'Solo se suman flujos medidos, sin la espera del primer bloque. Las etapas pueden solaparse. «—» indica que no hay datos.',
+    'Seuls les flux mesurés sont cumulés, hors attente du premier bloc. Les étapes peuvent se chevaucher. « — » indique une donnée absente.',
+    'Nur erfasste Modellstreams zählen, ohne Wartezeit auf den ersten Block. Phasen können sich überschneiden. „—“ steht für fehlende Daten.',
+    'Учитываются только потоки с данными об использовании, без ожидания первого блока. Этапы могут пересекаться. «—» означает отсутствие данных.',
+    'Somam-se apenas fluxos medidos, sem a espera pelo primeiro bloco. As etapas podem se sobrepor. “—” indica dados ausentes.',
+    '사용량 기록이 있는 모델 출력만 합산하며 첫 청크 대기는 제외합니다. 단계가 겹칠 수 있습니다. “—”는 데이터가 없음을 뜻합니다.',
   ],
   refresh: [
     '刷新',
@@ -169,10 +213,13 @@ const stages = [
   'classifiedMs',
   'acceptedMs',
   'queueMs',
+  'modelStreamMs',
   'firstToolMs',
   'firstReturnMs',
+  'toolMs',
   'waitingMs',
   'runMs',
+  'totalMs',
 ] as const
 
 // The markup is static. Only localized labels and numbers enter text nodes.
@@ -226,6 +273,7 @@ export const timingPanel = `<style>
       <thead><tr><th scope="col" id="timing-stage"></th><th scope="col" id="timing-samples"></th><th scope="col">P50 (ms)</th><th scope="col">P95 (ms)</th></tr></thead>
       <tbody>${stages.map((key) => `<tr><th scope="row" id="timing-${key}"></th>${['n', 'p50', 'p95'].map((col) => `<td id="timing-${key}-${col}"></td>`).join('')}</tr>`).join('')}</tbody>
     </table></div>
+    <p id="timing-detail" hidden></p>
     <div class="actions"><button type="button" id="timing-refresh"></button><button type="button" id="timing-clear" disabled></button></div>
     <p id="timing-retry" role="alert" hidden></p>
   </div>
@@ -248,6 +296,7 @@ export function bindTimingPanel(
     element('retry').hidden = !(clearing && stats.n)
     clear.disabled = !stats.n
     element('data').hidden = !stats.n
+    element('detail').hidden = !stats.n
     let counts = text(stats.n ? 'counts' : 'empty')
     for (const key of ['n', 'completed', 'failed', 'cancelled', 'toolFailed'] as const)
       counts = counts.replace('{' + key + '}', numbers.format(stats[key]))
@@ -276,6 +325,7 @@ export function bindTimingPanel(
       for (const key of [
         'title',
         'note',
+        'detail',
         'stage',
         'samples',
         'refresh',

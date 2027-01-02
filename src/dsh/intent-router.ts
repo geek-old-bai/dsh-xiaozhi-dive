@@ -52,6 +52,13 @@ const uncertain: Meaning = { ...chat, label: 'unclear', missing: 'intent' }
 // An unanswered choice must not fall through to a drawing or website
 // heuristic when the classifier is unavailable.
 export function nonAction(speech: string): Hit | undefined {
+  // Asking for advice is not permission to resume or retry work.
+  if (
+    /^(?:那|现在)?(?:接下来|下一步|然后)(?:我|我们)?(?:该|应该|要|可以)?(?:怎么做|怎么办|做什么|干什么|如何处理)(?:呢|呀|啊)?$/u.test(
+      clean(speech),
+    )
+  )
+    return { layer: 'rule', value: chat }
   if (isHandoffQuestion(speech) || desktopDiscussion(speech)) return { layer: 'rule', value: chat }
   // Keep the original question marks and ability verbs. The older fallback
   // normalizes both away and could otherwise submit a capability question.

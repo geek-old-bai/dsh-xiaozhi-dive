@@ -3,6 +3,7 @@
 // https://github.com/geek-old-bai/dsh-xiaozhi-dive
 
 import type { PanelOptions, ClientLocale } from '#client-ui'
+import type { DiveUIBridge } from '../extensions.ts'
 import { available, type SessionApi } from './api.ts'
 import { NativeDialogue } from './native-dialogue.ts'
 import { SidebarSpeech } from './voice-clauses.ts'
@@ -14,8 +15,9 @@ import css from './sidebar.css'
 export function sidebar(
   api: Partial<SessionApi>,
   locale: ClientLocale,
-  opened: (open: () => void, refresh: () => void) => () => void,
+  opened: (open: () => void, refresh: () => void, openAssistant: () => void) => () => void,
   lifetime: AbortSignal,
+  extensions?: DiveUIBridge,
 ): NonNullable<PanelOptions['render']> {
   return (root, panel, mountDefault) => {
     const { signal } = panel
@@ -48,6 +50,7 @@ export function sidebar(
           </section>
         </div>
         <div class="compose">
+          <div id="shortcuts"></div>
           <div class="box">
             <textarea id="draft" rows="3" maxlength="480" aria-describedby="storage"></textarea>
             <footer>
@@ -93,6 +96,7 @@ export function sidebar(
     let generations = 0
     let source: SessionApi['sessions'] | undefined
     let release: (() => void)[] = []
+    const shortcuts = extensions?.mountDrafts(el('shortcuts'), draft, state)
     function note(text: string) {
       notice = text
       el('notice').textContent = t(text)
@@ -105,6 +109,20 @@ export function sidebar(
       if (signal.aborted) return
       const stop = current?.cancelTask
       const status = current?.status ?? ''
+      const assistant =
+        status === 'idle' ||
+        status === 'running' ||
+        status === 'approval' ||
+        status === 'sending' ||
+        status === 'complete' ||
+        status === 'cancelled' ||
+        status === 'failed'
+          ? status
+          : 'unavailable'
+      extensions?.update({
+        assistant: connected ? assistant : 'unavailable',
+        linked: connected && voice.checked,
+      })
       const badge = el('status')
       badge.dataset.state = status
       const label = t(
@@ -134,6 +152,7 @@ export function sidebar(
       if (el('hint').textContent !== t(hint)) el('hint').textContent = t(hint)
       list.title = list.selectedOptions[0]?.text ?? ''
       draft.disabled = !connected
+      shortcuts?.sync()
       draft.placeholder = t(connected ? '直接给 DSH 发消息…' : '请先选择会话')
       el('stop').disabled = !stop || sending
       el('stop').onclick = () => {
@@ -180,6 +199,9 @@ export function sidebar(
           return useIntentModel() ? classifyWithSession : undefined
         },
         stateChanged: state,
+        onRoute(route) {
+          if (current === session && turn && connected && !signal.aborted) extensions?.update({ route })
+        },
         note,
         clarify: note,
         progress: (p) => {
@@ -338,10 +360,19 @@ export function sidebar(
     el('send').onclick = () => void send(false)
     show(false)
     state()
-    const off = opened(() => {
-      show(false)
-      host.shadowRoot?.querySelector<HTMLButtonElement>('#connection')?.click()
-    }, refresh)
+    const off = opened(
+      () => {
+        show(false)
+        host.shadowRoot?.querySelector<HTMLButtonElement>('#connection')?.click()
+      },
+      refresh,
+      () => {
+        if (signal.aborted || lifetime.aborted) return
+        show(true)
+        if (connected) draft.focus()
+        else list.focus()
+      },
+    )
     // During a client call the base UI defers a renderer swap until hangup.
     // Revoke the DSH association immediately even when the call stays live.
     let released = false
@@ -354,6 +385,8 @@ export function sidebar(
         el('assistant').hidden = true
       }
       unsubscribe()
+      shortcuts?.dispose()
+      extensions?.update({ assistant: 'unavailable', linked: false })
       off()
       unbind()
       for (const dispose of release) dispose()

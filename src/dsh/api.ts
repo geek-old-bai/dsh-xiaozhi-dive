@@ -43,7 +43,10 @@ export type Binding = { sessionId: string; session: SessionFace; eventSource: Sn
 export type Reference = { ready: Promise<Binding>; release(): void }
 export type SessionApi = {
   sidebarRight?: import('./work-preview.ts').PreviewPane
-  uiSession?: { pendingInteractions: Snapshot<ReadonlyMap<string, unknown>> }
+  uiSession?: {
+    pendingInteractions: Snapshot<ReadonlyMap<string, unknown>>
+    adapter?: { current: Snapshot<{ key?: string }> }
+  }
   sessions: {
     list: Snapshot<{
       byId: Record<string, { id: string; parentId?: string; title?: string; running?: boolean } | undefined>

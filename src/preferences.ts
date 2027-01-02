@@ -11,6 +11,7 @@ import {
 } from './settings-storage.ts'
 import { bindTimingPanel, timingPanel } from './dsh/timing-panel.ts'
 import { bindVisionSetting, visionSetting } from './dsh/vision-settings.ts'
+import { bindPromptPanel, promptPanel } from './dsh/prompt-panel.ts'
 
 const clientKeys = ['sidebar', 'composer', 'floating', 'reports'] as const
 const keys = [...clientKeys, 'fastDesktop'] as const
@@ -28,7 +29,7 @@ export function createPreferences(
   let closed = false
   let value: Readonly<Preferences> = Object.freeze({
     sidebar: true,
-    composer: true,
+    composer: false,
     floating: true,
     reports: true,
     fastDesktop: true,
@@ -36,8 +37,10 @@ export function createPreferences(
   function refresh() {
     let next = { ...value }
     try {
-      for (const key of clientKeys)
-        next[key] = !host || readSetting(host.localStorage, prefix + key) !== 'false'
+      for (const key of clientKeys) {
+        const stored = host && readSetting(host.localStorage, prefix + key)
+        next[key] = key === 'composer' ? stored === 'true' : stored !== 'false'
+      }
     } catch {
       // A transient read failure must not undo the client's existing choices.
       next = { ...value }
@@ -102,6 +105,16 @@ const error = '设置未保存。请检查本地存储权限后重试。'
 
 // Client dictionary order: en, ja, es, fr, de, ru, pt, ko.
 const labels = {
+  小智客户端服务: [
+    'Xiaozhi client service',
+    '小智クライアントサービス',
+    'Servicio del cliente Xiaozhi',
+    'Service du client Xiaozhi',
+    'Xiaozhi-Clientdienst',
+    'Служба клиента Сяочжи',
+    'Serviço do cliente Xiaozhi',
+    '샤오즈 클라이언트 서비스',
+  ],
   [titles.sidebar]: [
     'Show Xiaozhi in the sidebar',
     'サイドバーに小智クライアントを表示',
@@ -230,6 +243,9 @@ const settingsStyle = `<style>
     border:.5px solid var(--dsw-alias-settings-card-stroke,var(--line));border-radius:var(--dsw-radius-xl,14px)
   }
   .switches {padding:0 var(--inset)}
+  #client-service {padding:0 var(--inset)}
+  #client-service summary {font-weight:500;padding:16px 0;cursor:pointer}
+  #client-service[open] {padding-bottom:var(--inset)}
   label {
     display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:4px 10px;
     align-items:center;cursor:pointer;padding:16px 0
@@ -290,9 +306,16 @@ export function settingsComponent(
   locale: ClientLocale,
   prefs: ReturnType<typeof createPreferences>,
   supportsVisibility = true,
+  embedded?: {
+    mount(host: HTMLElement, open: () => void): () => void
+    open(): void
+  },
 ) {
-  return function XiaozhiDiveSettings() {
+  const visibleKeys = keys.filter((key) => !embedded || key !== 'sidebar')
+  return function XiaozhiDiveSettings({ close }: { close?: () => void } = {}) {
     const ref = react.useRef<HTMLDivElement>(null)
+    const closeDialog = react.useRef(close)
+    closeDialog.current = close
     react.useEffect(() => {
       const host = ref.current
       if (!host) return
@@ -300,19 +323,28 @@ export function settingsComponent(
       root.innerHTML = `${settingsStyle}
       <section aria-labelledby="settings-heading">
         <header><h2 id="settings-heading">XiaozhiDive</h2><p id="intro"></p></header>
-        <div class="switches">${keys.map(switchRow).join('')}<p role="alert" id="error" hidden></p></div>
+        <div class="switches">${visibleKeys.map(switchRow).join('')}<p role="alert" id="error" hidden></p></div>
+        ${embedded ? '<details id="client-service"><summary id="client-title"></summary><div id="client-controls"></div></details>' : ''}
+        ${promptPanel}
         ${visionSetting}
         ${timingPanel}
       </section>`
       const timings = bindTimingPanel(root, locale)
       const vision = bindVisionSetting(root, locale)
+      const prompt = bindPromptPanel(root, locale)
+      const unmount = embedded?.mount(root.getElementById('client-controls')!, () => {
+        closeDialog.current?.()
+        embedded.open()
+      })
       const alert = root.getElementById('error')!
       const input = (key: Key) => root.getElementById(key) as HTMLInputElement
       function sync() {
-        for (const key of keys) input(key).checked = prefs.get()[key]
+        for (const key of visibleKeys) input(key).checked = prefs.get()[key]
       }
       function translate() {
-        for (const key of keys)
+        if (embedded)
+          root.getElementById('client-title')!.textContent = locale.text('小智客户端服务', labels)
+        for (const key of visibleKeys)
           root.getElementById(key + '-title')!.textContent = locale.text(titles[key], labels)
         root.getElementById('intro')!.textContent = locale.text(
           supportsVisibility ? intro : upgrade,
@@ -323,8 +355,9 @@ export function settingsComponent(
         alert.textContent = locale.text(error, labels)
         timings.translate()
         vision.translate()
+        prompt.translate()
       }
-      for (const key of keys) {
+      for (const key of visibleKeys) {
         if (!supportsVisibility && (key === 'sidebar' || key === 'floating')) {
           input(key).disabled = true
           continue
@@ -343,6 +376,8 @@ export function settingsComponent(
         off()
         timings.dispose()
         vision.dispose()
+        prompt.dispose()
+        unmount?.()
         root.replaceChildren()
       }
     }, [])

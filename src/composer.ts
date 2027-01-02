@@ -16,6 +16,7 @@ import { callRobot } from './call-robot.ts'
 import { attachCallPosition } from './call-position.ts'
 import type { CallView } from './dsh/official-control.ts'
 import { sessionPhones } from './dsh/session-phone.ts'
+import type { DesktopPhone } from './desktop/phone.ts'
 import { SessionMic } from './dsh/listen.ts'
 import { modelTerm } from './dsh/model-term.ts'
 import { liveControl, type LiveView } from './dsh/native-control.ts'
@@ -109,6 +110,7 @@ export function composerEntry(
   robotStyles: string,
   createPortal: CreatePortal,
   prefs: ReturnType<typeof createPreferences>,
+  desktop?: DesktopPhone,
 ) {
   const { createElement: h, useLayoutEffect, useRef, useState } = react
   const attachPhone = sessionPhones(core, api)
@@ -223,20 +225,45 @@ export function composerEntry(
         },
         note,
       )
-      const { phone, detach } = attachPhone(chat, sessionId, {
-        live: inSession,
-        render(v) {
-          if (!signal.aborted) setOfficial(v)
+      const attached = desktop
+        ? undefined
+        : attachPhone(chat, sessionId, {
+            live: inSession,
+            render(v) {
+              if (!signal.aborted) setOfficial(v)
+            },
+            notice(text, required) {
+              note(text)
+              if (required) {
+                showActivation(true)
+                window.clearTimeout(timer)
+                timer = window.setTimeout(clear, 30000)
+              }
+            },
+          })
+      const phone = attached?.phone ?? {
+        get active() {
+          return !!desktop?.get().view
         },
-        notice(text, required) {
-          note(text)
-          if (required) {
-            showActivation(true)
-            window.clearTimeout(timer)
-            timer = window.setTimeout(clear, 30000)
-          }
+        get retainsWindow() {
+          return !!desktop?.get().view
         },
-      })
+        interrupt: () => desktop?.interrupt(),
+        toggle: () => {
+          if (!desktop || sessionId !== desktop.get().sessionId) return
+          if (desktop.get().view) desktop.hangup()
+          else void desktop.primary()
+        },
+        close(_message: string, _activation: boolean, reason: string) {
+          if (reason === 'manual' && desktop?.get().sessionId === sessionId) desktop.hangup()
+        },
+      }
+      const sync = () => {
+        const state = desktop?.get()
+        if (!signal.aborted) setOfficial(state?.sessionId === sessionId ? state.view : undefined)
+      }
+      const detach = attached?.detach ?? desktop?.subscribe(sync)
+      if (desktop) sync()
       dial.current = () => {
         if (mic.enabled || realtime.active || retry || !visible()) return
         clear()
@@ -352,7 +379,7 @@ export function composerEntry(
         observer.disconnect()
         overlay.disconnect()
         unsubscribe?.()
-        detach()
+        detach?.()
         realtime.close()
         mic.stop()
         clear()
@@ -366,7 +393,8 @@ export function composerEntry(
     const muted = 'var(--dsw-alias-label-secondary, GrayText)'
     const radius = 'var(--dsw-radius-sm, 6px)'
     const seam = 'var(--dsw-radius-xs, 3px)'
-    const selected = 'var(--dsw-alias-state-business-tertiary, color-mix(in srgb, currentColor 10%, transparent))'
+    const selected =
+      'var(--dsw-alias-state-business-tertiary, color-mix(in srgb, currentColor 10%, transparent))'
     const warn = 'color-mix(in srgb, currentColor 10%, transparent)'
     const icon = h(
       'svg',
@@ -489,15 +517,11 @@ export function composerEntry(
           },
         },
         name,
-        h(
-          'span',
-          { style: { fontSize: 12, fontWeight: 400, color: muted, display: 'block' } },
-          desc,
-        ),
+        h('span', { style: { fontSize: 12, fontWeight: 400, color: muted, display: 'block' } }, desc),
       )
     // Keep the same conversation-bound controller mounted while speaking.
     // Removing the composer slot on a preference change would hang up.
-    const visible = options.composer || !!official || active || !!live || !!view.pending
+    const visible = options.composer || (!desktop && !!official) || active || !!live || !!view.pending
     const idleControls = visible && !active && !live && !view.pending
     return h(
       'span',
@@ -597,7 +621,15 @@ export function composerEntry(
           },
           h(
             'span',
-            { style: { display: 'block', color: muted, fontSize: 12, fontWeight: 500, padding: '4px 8px 0' } },
+            {
+              style: {
+                display: 'block',
+                color: muted,
+                fontSize: 12,
+                fontWeight: 500,
+                padding: '4px 8px 0',
+              },
+            },
             t('其他语音方式'),
           ),
           item(t('本机听写'), t('Windows 识别一句，填入草稿'), () => trigger.current()),
@@ -788,7 +820,8 @@ export function composerEntry(
                 style: {
                   marginTop: 7,
                   padding: '7px 9px',
-                  background: 'var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 5%, transparent))',
+                  background:
+                    'var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 5%, transparent))',
                   borderRadius: 'var(--dsw-radius-md, 9px)',
                   fontSize: 12,
                   lineHeight: 1.6,
@@ -797,7 +830,15 @@ export function composerEntry(
               },
               h(
                 'div',
-                { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 3 } },
+                {
+                  style: {
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 6,
+                    marginBottom: 3,
+                  },
+                },
                 h(
                   'b',
                   { style: { fontWeight: 600 } },
@@ -1105,6 +1146,8 @@ export function composerEntry(
     )
   }
   return function Entry(props: ComposerProps) {
+    const options = react.useSyncExternalStore(prefs.subscribe, prefs.get)
+    if (desktop && !options.composer) return null
     const a = props.inputActions
     if (!props.sessionId || !a?.captureInsertion || !a.insertText) return null
     return h(Composer, { ...props, key: props.sessionId })

@@ -4,6 +4,8 @@
 
 import { isRecord } from '../tasks/voice-contract.ts'
 import type { EventEntry, SessionEvent } from './api.ts'
+import { batchEvidence } from './batch-receipt.ts'
+import { batchTool } from './desktop-plan.ts'
 
 // Some existing local histories have only the call id. In a numbered DSH
 // turn, an id can be reused by another turn or step.
@@ -60,6 +62,7 @@ export function toolCall(data: Record<string, unknown>) {
     name === 'cua' ||
     name === 'cua_run_code' ||
     name === 'xiaozhi_dive_open_app' ||
+    name === batchTool ||
     name === 'xiaozhi_dive_scroll' ||
     name === 'skydive_scroll'
   return { name, id, computer }
@@ -75,5 +78,9 @@ export function toolReceipt(data: Record<string, unknown>) {
     nonempty(id) &&
     (embedded === undefined || embedded === id) &&
     (data.callId === undefined || data.callId === id)
-  return { id: matched ? id : undefined, failed: !!data.error || !!message?.isError || !message }
+  return {
+    id: matched ? id : undefined,
+    failed: !!data.error || !!message?.isError || !message,
+    batch: batchEvidence(message?.content),
+  }
 }

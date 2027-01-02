@@ -5,6 +5,7 @@
 import { isRecord } from '../tasks/voice-contract.ts'
 import { safeSummary, sensitive } from '../tasks/dsh/summary.ts'
 import { OTA_CHANNEL } from '#core/official-contract.ts'
+import { isTurnContext, type TurnContext } from '../tasks/mcp/context.ts'
 
 // This private endpoint and its revision header must match existing panels.
 export const intentPath = OTA_CHANNEL + '/skydive-intent'
@@ -22,7 +23,12 @@ export type TaskBrief = {
 }
 export type Missing = 'intent' | 'target' | 'detail'
 export type PendingIntent = { speech: string; missing: Missing }
-export type IntentInput = { brief: TaskBrief; speech: string; pending?: PendingIntent }
+export type IntentInput = {
+  brief: TaskBrief
+  speech: string
+  pending?: PendingIntent
+  context?: TurnContext
+}
 /** Optional suggestions refer only to user quotes and an allowlisted route.
  * Never substitute a generated prompt or invoke tools from this object. */
 export type IntentStep = {
@@ -56,8 +62,12 @@ export function routeLabel(value: unknown): RouteLabel | undefined {
   return labels.find((v) => v === value)
 }
 export function safeInput(value: unknown): value is IntentInput {
-  if (!isRecord(value) || Object.keys(value).some((k) => !['brief', 'speech', 'pending'].includes(k)))
+  if (
+    !isRecord(value) ||
+    Object.keys(value).some((k) => !['brief', 'speech', 'pending', 'context'].includes(k))
+  )
     return false
+  if (value.context !== undefined && !isTurnContext(value.context)) return false
   if (value.pending !== undefined && !safePending(value.pending)) return false
   const { brief, speech } = value
   if (

@@ -152,6 +152,28 @@ export function recallQuery(raw: string): Query | undefined {
   return undefined
 }
 
+/** The device and the current session independently check scope. A model
+ * label or an MCP argument alone must never release an old answer. */
+export function liveQuestionScope(raw: string) {
+  const kind = recallQuery(raw)
+  const text = raw.normalize('NFKC').replace(/[\s,。!?]/gu, '')
+  if (kind !== 'history' && kind !== 'result') {
+    // Also admit a small set of explicit questions about the active work
+    // when the session classifier agrees. No arbitrary chat or new action.
+    if (
+      !/^(?:请问|告诉我)?(?:你|电脑助手|DSH)?(?:现在|当前|这次|正在)?(?:画的|做的|写的|设计的|这个任务|当前任务)(?:是|里|用的|里面|中)?(?:什么(?:动物|颜色|图案|内容|形状|样子)?|哪个|哪种|画了什么|做了什么)(?:呢|呀|啊)?$/iu.test(
+        text,
+      )
+    )
+      return
+  }
+  if (/之前|先前|最早|一开始|上上|第.{1,3}轮|前几轮|上次|上个会话|别的会话|其他会话|其它会话/u.test(text))
+    return
+  if (/上(?:一|个)?轮/u.test(text)) return 'previous'
+  if (kind === 'history' && /刚才|刚刚|上一条|前面|最初|最开始|上个问题/u.test(text)) return
+  return 'current'
+}
+
 export const historyNote =
   '（只根据当前会话简答，90 字内。不要调用工具、执行任务或透露隐私。没有依据请说明。）'
 export function historyQuestion(raw: string) {

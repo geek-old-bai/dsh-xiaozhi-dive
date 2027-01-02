@@ -8,6 +8,7 @@ import { voicePost } from '#core/voice-client.ts'
 import { MCP_PATH, MCP_TAG, isRecord, type VoiceTarget, type VoiceOperation } from '../voice-contract.ts'
 import type { BrowserEvent, NativeResult } from '../native.ts'
 import { toolEvent, type Mode, type Reply } from '../mcp/contract.ts'
+import type { TurnContext } from '../mcp/context.ts'
 import { Readout, type ReadoutOptions, type ReadoutResult } from './readout.ts'
 
 type Create = XiaozhiService['createPort']
@@ -209,7 +210,7 @@ export class DevicePort {
     const result = await this.#post('reply', { turn, ticket, value }).catch(() => undefined)
     return result?.ok === true && turn === this.#turn && this.#active && !this.closed
   }
-  async send(op: VoiceOperation, data?: string): Promise<NativeResult> {
+  async send(op: VoiceOperation, data?: string, context?: TurnContext): Promise<NativeResult> {
     if (this.closed) return { ok: false }
     if (op === 'listen') {
       this.#active = true
@@ -217,7 +218,9 @@ export class DevicePort {
       void this.#control('listen', { report: !!this.#report })
     } else if (op === 'finish') {
       const turn = this.#turn
-      if (!(await this.#control('finish')) || turn !== this.#turn || !this.#active) return { ok: false }
+      const snapshot = this.#mode === 'current' && !this.#report && context ? { context } : {}
+      if (!(await this.#control('finish', snapshot)) || turn !== this.#turn || !this.#active)
+        return { ok: false }
     } else if (op === 'abort') this.#end()
     return this.#raw.send(op, data)
   }

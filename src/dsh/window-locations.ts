@@ -14,6 +14,7 @@ import {
 } from './window-photo.ts'
 import type { Agent, Services } from './vision-host.ts'
 import { locateTexts, type TextLocation } from './local-ocr.ts'
+import { maxWatchSeconds } from './vision-watch.ts'
 
 export type AttachmentReader = {
   readImage(ref: Record<string, unknown>, signal?: AbortSignal): Promise<{ data: Uint8Array }>
@@ -32,7 +33,7 @@ function zone(point: TextLocation, width: number, height: number): string {
 // reference + answers, never a pixel buffer or a transcript of the window.
 // Even a hit requires a fresh, successful DSH observation of the same window.
 type Observation = { key: string; at: number; results: readonly string[] }
-type Result = { ok: true; value: string } | { ok: false; error: PhotoError }
+type Result = { ok: true; value: string } | { ok: false; error: PhotoError | 'watchLimit' | 'watchExpired' }
 type Options = {
   ctx: Services
   agent: Agent
@@ -42,6 +43,7 @@ type Options = {
   items: readonly LocateTarget[]
   allowPhoto: boolean
   watch: boolean
+  watchMs?: number
 }
 
 async function recognize(opts: Options, image: Photo, indexes: number[], engine: typeof locateTexts) {
@@ -78,22 +80,67 @@ async function recognize(opts: Options, image: Photo, indexes: number[], engine:
 }
 
 export async function inspectLocations(opts: Options, engine = locateTexts): Promise<Result> {
+  const { watchMs } = opts
+  if (watchMs === undefined) return observe(opts, engine)
+  if (!opts.watch || watchMs % 1000 !== 0 || watchMs < 1000 || watchMs > maxWatchSeconds * 1000)
+    return { ok: false, error: 'watchLimit' }
+  if (opts.signal.aborted || !opts.current()) return { ok: false, error: 'changed' }
+
+  // The user's limit includes authorization, reading and local OCR. A stalled
+  // provider cannot hold the turn open, nor can a late result start more work.
+  const start = Date.now()
+  const timer = new AbortController()
+  const signal = AbortSignal.any([opts.signal, timer.signal])
+  const timeout = setTimeout(() => timer.abort(), watchMs)
+  const remaining = () => {
+    const elapsed = Date.now() - start
+    return elapsed < 0 ? 0 : watchMs - elapsed
+  }
+  const current = () => !signal.aborted && remaining() > 0 && opts.current()
+  const stopped = Promise.withResolvers<Result>()
+  const stop = () => stopped.resolve({ ok: false, error: 'changed' })
+  signal.addEventListener('abort', stop, { once: true })
+  try {
+    const result = await Promise.race([
+      observe({ ...opts, signal, current }, engine, remaining),
+      stopped.promise,
+    ])
+    if (opts.signal.aborted || !opts.current()) return { ok: false, error: 'changed' }
+    if (timer.signal.aborted || remaining() <= 0) return { ok: false, error: 'watchExpired' }
+    return result
+  } finally {
+    clearTimeout(timeout)
+    signal.removeEventListener('abort', stop)
+  }
+}
+
+const interval = 500
+async function observe(
+  opts: Options,
+  engine: typeof locateTexts,
+  remaining?: () => number,
+): Promise<Result> {
   const { ctx, agent, signal, current, target, items, allowPhoto, watch } = opts
+  const limit = opts.watchMs ? opts.watchMs / interval : watch ? 3 : 1
+  const scope = opts.watchMs
+    ? '观察指定窗口，最多 ' + opts.watchMs / 1000 + ' 秒。'
+    : watch
+      ? '短时观察指定窗口（最多三次）。'
+      : '只读定位指定窗口中的控件。'
   const changed = { ok: false, error: 'changed' } as const
   let pin: string | undefined, cache: Observation | undefined
   let start = 0
   try {
     // One observation by default. Only an explicit wait can keep checking.
-    for (let step = 1; step <= (watch ? 3 : 1); step++) {
+    for (let step = 1; step <= limit; step++) {
       if (!current() || signal.aborted) return changed
       const id = 'xz-locate-' + crypto.randomUUID()
       const args = {
         code: locateProgram(target, items, allowPhoto, pin),
-        timeoutMs: step === 1 ? 80000 : 5000,
-        description:
-          (watch ? '短时观察指定窗口（最多三次）。' : '只读定位指定窗口中的控件。') +
-          (allowPhoto ? '位置缺失时仅在本机识别该窗口截图。' : '只读系统控件，不截图。'),
+        timeoutMs: remaining?.() ?? (step === 1 ? 80000 : 5000),
+        description: scope + (allowPhoto ? '位置缺失时仅在本机识别该窗口截图。' : '只读系统控件，不截图。'),
       }
+      if (args.timeoutMs < 1 || !current()) return changed
       const batch = await ctx.tools.execute({
         agent,
         signal,
@@ -126,17 +173,18 @@ export async function inspectLocations(opts: Options, engine = locateTexts): Pro
       const elapsed = Date.now() - start
       if (
         !watch ||
-        step === 3 ||
+        step === limit ||
         batch.concluded ||
         elapsed < 0 ||
-        elapsed > 7000 ||
+        (remaining ? remaining() <= interval : elapsed > 7000) ||
         locations.includes('ambiguous') ||
         locations.includes('unavailable') ||
         !locations.includes('missing')
       )
         return { ok: true, value: locations.join(',') }
-      await wait(500, undefined, { signal })
-      if (Date.now() - start > 8000 || Date.now() < start) return { ok: true, value: locations.join(',') }
+      await wait(interval, undefined, { signal })
+      if (!remaining && (Date.now() - start > 8000 || Date.now() < start))
+        return { ok: true, value: locations.join(',') }
     }
   } catch {
     return signal.aborted ? changed : { ok: false, error: 'unavailable' }

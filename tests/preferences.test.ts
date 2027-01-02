@@ -8,7 +8,7 @@ import { createPreferences, settingsComponent, type Preferences } from '../src/p
 import { bindPreferences } from '../src/shared-panel.ts'
 import { preferFastDesktop } from '../src/settings-storage.ts'
 
-const defaults = { sidebar: true, composer: true, floating: true, reports: true, fastDesktop: true }
+const defaults = { sidebar: true, composer: false, floating: true, reports: true, fastDesktop: true }
 
 function storage() {
   const entries = new Map<string, string>()
@@ -122,7 +122,7 @@ test('two DSH windows preserve independent edits and observe reset without echoi
     second = createPreferences(b)
   const events: Readonly<Preferences>[] = []
   first.subscribe((v) => events.push(v))
-  first.set('composer', false)
+  first.set('composer', true)
   second.set('floating', false)
   const [composer, floating] = [...entries.keys()]
   b.notify(composer)
@@ -131,7 +131,7 @@ test('two DSH windows preserve independent edits and observe reset without echoi
   a.notify(floating)
   a.notify(floating)
   assert.equal(events.length, 2)
-  assert.deepEqual(first.get(), { ...defaults, composer: false, floating: false })
+  assert.deepEqual(first.get(), { ...defaults, composer: true, floating: false })
   assert.deepEqual(second.get(), first.get())
   entries.clear()
   a.notify(null)
@@ -220,7 +220,10 @@ test('storage failure falls back to normal planning, preserves other choices and
 test('settings keep old clients compatible, translate live and roll back failed saves', () => {
   const { host, failures } = storage()
   const prefs = createPreferences(host())
-  for (const modern of [false, true]) {
+  for (const mode of ['legacy', 'external', 'embedded']) {
+    const embedded = mode === 'embedded'
+    const modern = mode !== 'legacy'
+    const serviceEvents: string[] = []
     const nodes = new Map<string, HTMLInputElement>()
     const element = (id: string) => {
       if (!nodes.has(id)) nodes.set(id, { disabled: false, hidden: true } as HTMLInputElement)
@@ -253,14 +256,31 @@ test('settings keep old clients compatible, translate live and roll back failed 
       },
       prefs,
       modern,
+      embedded
+        ? {
+            mount(host, open) {
+              assert.equal(host, element('client-controls'))
+              serviceEvents.push('mount')
+              open()
+              return () => serviceEvents.push('dispose')
+            },
+            open() {
+              serviceEvents.push('open')
+            },
+          }
+        : undefined,
     )
-    Settings()
+    Settings({ close: () => serviceEvents.push('close') })
     const markup = shadowRoot.innerHTML
     const ids = Array.from(markup.matchAll(/ id="([^"]+)"/gu), ([, id]) => id)
     assert.equal(new Set(ids).size, ids.length)
     const rows = Array.from(markup.matchAll(/<label>([\s\S]*?)<\/label>/gu), ([, row]) => row)
-    assert.equal(rows.length, Object.keys(defaults).length)
-    for (const [i, key] of Object.keys(defaults).entries()) {
+    const expected = Object.keys(defaults).filter((key) => !embedded || key !== 'sidebar')
+    assert.equal(rows.length, expected.length)
+    assert.equal(ids.includes('sidebar'), !embedded)
+    assert.equal(ids.includes('client-service'), embedded)
+    if (embedded) assert.equal(element('client-title').textContent, '小智客户端服务')
+    for (const [i, key] of expected.entries()) {
       const row = rows[i]
       const note = key === 'reports' ? 'reportNote' : key === 'fastDesktop' ? 'desktopNote' : 'intro'
       assert.match(row, /<svg [^>]*aria-hidden="true"/u)
@@ -269,7 +289,7 @@ test('settings keep old clients compatible, translate live and roll back failed 
       assert.ok(row.includes(`aria-describedby="${note}"`) && ids.includes(note))
     }
     assert.equal(element('intro').textContent!.includes('0.6.9'), !modern)
-    assert.equal(element('sidebar').disabled, !modern)
+    if (!embedded) assert.equal(element('sidebar').disabled, !modern)
     assert.equal(element('floating').disabled, !modern)
     assert.equal(element('composer').disabled, false)
     assert.equal(element('reports').disabled, false)
@@ -288,7 +308,8 @@ test('settings keep old clients compatible, translate live and roll back failed 
     assert.equal(desktop.checked, true)
     for (index = 0; index < 8; index++) {
       changeLanguage()
-      for (const key of Object.keys(defaults)) assert.ok(element(key + '-title').textContent)
+      for (const key of expected) assert.ok(element(key + '-title').textContent)
+      if (embedded) assert.ok(element('client-title').textContent)
       assert.ok(element('reportNote').textContent)
       assert.match(element('desktopNote').textContent!, /DSH/)
     }
@@ -304,6 +325,7 @@ test('settings keep old clients compatible, translate live and roll back failed 
     assert.equal(prefs.get().reports, false)
     assert.equal(element('error').hidden, true)
     cleanup()
+    assert.deepEqual(serviceEvents, embedded ? ['mount', 'close', 'open', 'dispose'] : [])
     prefs.set('reports', true)
     assert.equal(nodes.size, 0)
   }

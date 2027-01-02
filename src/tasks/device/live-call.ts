@@ -13,17 +13,20 @@ import type { VoiceGate, VoiceSessionHooks } from '#core/audio/gate.ts'
 import type { AudioFormat } from '#core/device/session.ts'
 import type { BrowserEvent } from '../native.ts'
 import type { Action, Outcome, Report } from '../mcp/contract.ts'
+import type { TurnContext } from '../mcp/context.ts'
 import { AudioSetupError } from '#core/audio/settings.ts'
 
 export type CallPhase = 'connecting' | 'permission' | 'ready' | 'hearing' | 'waiting' | 'speaking'
 export type CallEvents = {
   live(): boolean
+  context?(): TurnContext | undefined
   waitForDecision?: boolean
   reportNotice?(text: string): void
   interrupted?(): void
   recovered?(): void
   localOnly?(text: string): boolean
   statusQuery?(text: string): boolean
+  resultQuery?(text: string): boolean
   state(phase: CallPhase): void
   begin(fragment?: string): void
   caption(speaker: 'child' | 'device', text: string): void
@@ -36,6 +39,7 @@ export type CallEvents = {
   missing?(): void
   retry?: VoiceSessionHooks['retry']
   deniedClaim?(): void
+  localReady?(): boolean
   localTranscript?(clip: Int16Array, signal: AbortSignal): Promise<string | undefined>
   ended(message: string, activation: boolean): void
 }
@@ -108,7 +112,7 @@ export class OfficialCall {
       this.#gate?.state !== 'checking'
     )
   }
-  #surface?: CallWindow
+  #surface?: Pick<CallWindow, 'retained' | 'verified' | 'computer' | 'warm'>
   get retainsWindow() {
     return !!this.#surface?.retained
   }
@@ -123,7 +127,7 @@ export class OfficialCall {
     open: Input,
     events: CallEvents,
     factory: (emit: (event: BrowserEvent) => void) => DevicePort,
-    surface?: CallWindow,
+    surface?: Pick<CallWindow, 'retained' | 'verified' | 'computer' | 'warm'>,
   ) {
     this.#factory = factory
     this.#surface = surface
@@ -394,6 +398,7 @@ export class OfficialCall {
       waitForDecision: this.#events.waitForDecision,
       localOnly: (text) => !!this.#events.localOnly?.(text),
       statusQuery: (text) => !!this.#events.statusQuery?.(text),
+      resultQuery: (text) => !!this.#events.resultQuery?.(text),
       caption: (text) => this.#events.caption('child', text),
       heard: (text) => this.#events.heard(text),
       report: (action, text, result) => this.#events.report(action, text, result),
@@ -416,6 +421,7 @@ export class OfficialCall {
         this.#player = undefined
         this.#events.deniedClaim?.()
       },
+      localReady: this.#events.localReady,
       localTranscript: this.#events.localTranscript,
     })
     this.#events.begin(fragment)
@@ -444,7 +450,9 @@ export class OfficialCall {
       if (!this.#valid(token)) return
       this.#encoder = undefined
       this.#state('waiting')
-      this.#finishAck = this.#port.send('finish').then((result) => {
+      // The snapshot travels on the existing local finish request. A read-only
+      // MCP call never delays or authorizes the transcript router.
+      this.#finishAck = this.#port.send('finish', undefined, this.#events.context?.()).then((result) => {
         if (!this.#valid(token)) return
         if (!result.ok) return this.#error(token)
         this.#turn?.finish()

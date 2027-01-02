@@ -50,8 +50,10 @@ function harness(name: string, initial: string, platform = 'windows') {
     tree: initial,
     writes: [] as unknown[][],
     waits: [] as number[],
+    methods: ['listApps', 'getApp', 'listWindows', 'getState', 'listActions', 'performAction', 'scroll'],
     actions: ['Invoke.Invoke', 'AXPress', 'Scroll.ScrollVertical'],
     onList: () => {},
+    onRead: () => {},
     onWrite: () => {},
     onWait: () => {},
     dispatched: true,
@@ -63,6 +65,7 @@ function harness(name: string, initial: string, platform = 'windows') {
       assert.equal(opts.details, true)
       assert.equal(opts.showDiff, false)
       state.reads++
+      state.onRead()
       return state.tree
     },
     listActions(id: string) {
@@ -78,11 +81,16 @@ function harness(name: string, initial: string, platform = 'windows') {
       state.onWrite()
       return { dispatched: state.dispatched, foregroundChanged: state.foregroundChanged }
     },
+    scroll(options: unknown) {
+      state.writes.push(['scroll', JSON.parse(JSON.stringify(options))])
+      state.onWrite()
+      return { dispatched: state.dispatched, foregroundChanged: state.foregroundChanged }
+    },
   }
   const cua = {
     getCapabilities: () => ({
       platform: state.platform,
-      methods: ['listApps', 'getApp', 'listWindows', 'getState', 'listActions', 'performAction'],
+      methods: state.methods,
       sessionLocked: state.locked,
       permissions: { accessibility: state.permission },
     }),
@@ -198,6 +206,7 @@ test('Mac 允许无编号的 AXWindow 和 AXWebArea，仅通过 AXPress 操作�
   assert.equal(await run({ ...browser, app: 'Safari', moves: [] }), 'XZBATCH_pressed_0_END')
   assert.deepEqual(state.writes, [['31', 'AXPress']])
   const mac = harness('Microsoft Edge', '', 'macos')
+  mac.state.methods = mac.state.methods.filter((m) => m !== 'scroll')
   assert.equal(await mac.run(browser), 'XZBATCH_unsupported_0_END')
   assert.equal(mac.state.gets, 0)
   assert.equal(mac.state.writes.length, 0)
@@ -249,6 +258,137 @@ test('Mac 应用范围、对话框、截断、菜单目标、混合编号和局�
     const { state, run } = harness('Calculator', rows.join('\n'), 'macos')
     assert.equal(await run(), 'XZBATCH_ambiguous_0_END')
     assert.deepEqual(state.writes, [])
+  }
+})
+
+const macPage = (offset: number) =>
+  [
+    macHeader,
+    macWindow,
+    '  - [0] AXButton "帮助" actions=["AXPress"] bounds=[-860,255,60,20]',
+    '  - [1] AXScrollArea "Browser" bounds=[-890,320,880,660]',
+    '    - AXWebArea "page"',
+    '      - [2] AXStaticText "A" bounds=[-500,' + (590 + offset) + ',100,20]',
+    '      - [3] AXLink "B" bounds=[-530,' + (720 + offset) + ',100,20]',
+    '      - [4] AXLink "帮助" actions=["AXPress"] bounds=[-800,820,60,20]',
+    '- AXMenuBar "Main"',
+    macMenu,
+  ].join('\n')
+const macFixture = (tree = macPage(0)) => {
+  const f = harness('Safari', tree, 'macos')
+  f.state.windows[0].bounds = { x: -900, y: 200, width: 900, height: 800 }
+  return f
+}
+const macRequest: ControlBatch = { app: 'Safari', moves: ['down'] }
+
+test('Mac 根据同一窗口内 AX 可见正文的全局位置计算千分坐标，逐次复核再按 AXPress', async () => {
+  const { state, run } = macFixture()
+  let dy = 0
+  state.onWrite = () => {
+    const [op, opt] = state.writes.at(-1)!
+    if (op === 'scroll') {
+      dy += (opt as { deltaLinesY: number }).deltaLinesY < 0 ? -40 : 40
+      state.tree = macPage(dy)
+    } else state.tree = macPage(dy).replace('AXLink "帮助"', 'AXLink "返回"')
+  }
+  assert.equal(await run({ ...browser, app: 'Safari' }), 'XZBATCH_updated_3_END')
+  assert.deepEqual(state.writes, [
+    ['scroll', { normalized: true, x: 500, y: 500, deltaLinesX: 0, deltaLinesY: -4 }],
+    ['scroll', { normalized: true, x: 500, y: 450, deltaLinesX: 0, deltaLinesY: -4 }],
+    ['scroll', { normalized: true, x: 467, y: 563, deltaLinesX: 0, deltaLinesY: 4 }],
+    ['4', 'AXPress'],
+  ])
+})
+
+test('Mac 仅滚动不依赖 AXPress，编号树在延迟重绘和节点重排后仍按名称、几何校验位移', async () => {
+  const numbered = (dy: number) =>
+    [
+      macHeader,
+      '0 AXWindow "title"',
+      '\t1 AXWebArea "page" bounds=[0,140,900,660]',
+      ...(dy ? ['\t\t2 AXGroup "extra"'] : []),
+      '\t\t' + (dy ? 3 : 2) + ' AXLink "A" bounds=[100,' + (400 + dy) + ',50,20]',
+      '\t\t' + (dy ? 4 : 3) + ' AXStaticText = "B" bounds=[100,' + (560 + dy) + ',50,20]',
+    ].join('\n')
+  const { state, run } = harness('Google Chrome', numbered(0), 'macos')
+  state.methods = state.methods.filter((m) => !['listActions', 'performAction'].includes(m))
+  state.onWait = () => {
+    state.tree = numbered(54)
+  }
+  assert.equal(await run({ app: 'Chrome', moves: ['up'] }), 'XZBATCH_moved_1_END')
+  assert.deepEqual(state.waits, [120])
+  assert.deepEqual(state.writes, [
+    ['scroll', { normalized: true, x: 139, y: 513, deltaLinesX: 0, deltaLinesY: 4 }],
+  ])
+})
+
+test('Mac 滚动在正文不唯一、可见目标不足、嵌套滚动区、锁定或换窗时停止，不用盲猜的坐标', async () => {
+  for (const tree of [
+    macPage(0).replace('AXWebArea', 'AXGroup'),
+    macPage(0) + '\n  - AXWebArea "second"',
+    macPage(0).replace('AXWebArea', 'AXWebArea disabled'),
+    macPage(0).replace('AXWebArea "page"', 'AXWebArea "page"\n     - AXScrollArea "nested"'),
+    macPage(0).replace('880,660', '880,70'),
+    macPage(0).replace('AXWebArea "page"', 'AXWebArea "page" bounds=[-890,320,880,70]'),
+    macPage(0).replace('590', '260').replace('720', '290'),
+    macPage(0).replace('AXLink "B"', 'AXStaticText "A"').replace('-530', '-500'),
+    macPage(0).replace('590', '820').replace('720', '820'),
+    macPage(0).replace('AXWebArea "page"', 'AXWebArea "page"\n     - AXSheet "secure"'),
+  ]) {
+    const { state, run } = macFixture(tree)
+    assert.match(String(await run(macRequest)), /^XZBATCH_(?:unsupported|ambiguous|blocked)_0_END$/u)
+    assert.equal(state.writes.length, 0)
+  }
+  for (const issue of ['locked', 'window', 'permission']) {
+    const { state, run } = macFixture()
+    state.onRead = () => {
+      if (issue === 'locked') state.locked = true
+      if (issue === 'permission') state.permission = false
+      if (issue === 'window') state.windows[0].bounds.x = 0
+    }
+    assert.match(String(await run(macRequest)), /^XZBATCH_(?:blocked|changed)_0_END$/u)
+    assert.equal(state.writes.length, 0)
+  }
+})
+
+test('Mac 滚动回执不能代替位移证据，失败、换文档或中途丢失权限只报告已核实步数', async () => {
+  for (const fault of [
+    'same',
+    'opposite',
+    'partial',
+    'title',
+    'frame',
+    'window',
+    'locked',
+    'foreground',
+    'undispatched',
+    'error',
+    'label',
+  ]) {
+    const { state, run } = macFixture()
+    state.onWrite = () => {
+      if (state.writes.length === 1) {
+        state.tree = macPage(-50)
+        return
+      }
+      state.tree = macPage(-100)
+      if (fault === 'same') state.tree = macPage(-50)
+      if (fault === 'opposite') state.tree = macPage(0)
+      if (fault === 'partial') state.tree = macPage(-100).replace('620', '610')
+      if (fault === 'title') state.tree = macPage(-100).replace('AXWebArea "page"', 'AXWebArea "other"')
+      if (fault === 'frame') state.tree = macPage(-100).replace('880,660', '880,655')
+      if (fault === 'window') state.windows[0].windowId = 'other'
+      if (fault === 'locked') state.locked = true
+      if (fault === 'foreground') state.foregroundChanged = true
+      if (fault === 'undispatched') state.dispatched = false
+      if (fault === 'error') throw Error('private')
+      if (fault === 'label') state.tree = macPage(-100).replace('AXLink "B"', 'AXLink "new"')
+    }
+    assert.equal(await run({ ...browser, app: 'Safari' }), 'XZBATCH_unverified_1_END', fault)
+    assert.deepEqual(
+      state.writes.map(([op]) => op),
+      ['scroll', 'scroll'],
+    )
   }
 })
 

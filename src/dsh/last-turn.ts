@@ -9,6 +9,7 @@ import { isRecord } from '../tasks/voice-contract.ts'
 import type { Outcome } from '../tasks/mcp/contract.ts'
 import type { EventEntry } from './api.ts'
 import { assistantText, inputOf, latestTurnNumber, toolCall, toolReceipt } from './session-events.ts'
+import { batchTool } from './desktop-plan.ts'
 import { promptFacts } from './retry-context.ts'
 
 type LastTurn = {
@@ -38,7 +39,8 @@ export function lastTurn(entries: readonly EventEntry[], withText = false): Last
   let missing = false
   let failed = false
   const hostTurn = latestTurnNumber(entries)
-  const results = new Map<string, Map<unknown, boolean>>()
+  type Receipt = ReturnType<typeof toolReceipt>
+  const results = new Map<string, Map<unknown, Receipt>>()
   for (let i = entries.length - 1; i >= 0; i--) {
     const row = entries[i]
     if (row.type !== 'event') continue
@@ -84,10 +86,12 @@ export function lastTurn(entries: readonly EventEntry[], withText = false): Last
     }
     if (type === 'tool/result') {
       afterTool = true
-      const { id, failed } = toolReceipt(data)
+      const receipt = toolReceipt(data)
+      const { id } = receipt
       if (id) {
-        const steps = results.get(id) ?? new Map<unknown, boolean>()
-        steps.set(data.step, !failed && !steps.has(data.step))
+        const steps = results.get(id) ?? new Map<unknown, Receipt>()
+        if (steps.has(data.step)) receipt.failed = true
+        steps.set(data.step, receipt)
         results.set(id, steps)
       }
     }
@@ -95,11 +99,13 @@ export function lastTurn(entries: readonly EventEntry[], withText = false): Last
       afterTool = true
       const call = toolCall(data)
       if (call.computer) {
-        computer = true
         const steps = call.id ? results.get(call.id) : undefined
-        if (!steps?.has(data.step)) missing = true
-        else if (!steps.get(data.step)) failed = true
+        const receipt = steps?.get(data.step)
         steps?.delete(data.step)
+        if (call.name === batchTool && receipt?.batch === 'deferred' && !receipt.failed) continue
+        computer = true
+        if (!receipt) missing = true
+        else if (receipt.failed || (call.name === batchTool && receipt.batch !== 'verified')) failed = true
       }
     }
     // Never fall back to text from a failed provider attempt.

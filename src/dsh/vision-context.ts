@@ -10,7 +10,8 @@ import type { PhotoError } from './window-photo.ts'
 import { imageBlock } from './window-photo.ts'
 import { inspectionChoice, modelKey, readChoice } from './vision-choice.ts'
 import { controlQuery, controlLabels, type ControlQuery } from './window-control.ts'
-import { locationQuery, watching } from './control-request.ts'
+import { watching } from './control-request.ts'
+import { locateRequest } from './vision-watch.ts'
 import { inputOf, toolCall, toolReceipt } from './session-events.ts'
 
 // Persisted DSH observations identify their source by this exact value.
@@ -34,10 +35,10 @@ export function requestId(text: string, pin?: PicturePin) {
   if (pin) return ['xz-pic', pin.end, pin.latest, pin.number, uid].join('-')
   const target = sightRequest(text)
   if (!target) return uid
-  if (target.kind === 'window' && !target.edit) {
+  if (target.kind === 'window') {
     const choice = readChoice()
-    if (watching(text) && choice !== 'ocr') return 'xz-look-controls-' + uid
-    if (choice !== 'dialogue') return 'xz-look-' + choice + '-' + uid
+    if (watching(text)) return 'xz-look-' + (choice === 'ocr' ? 'ocr' : 'controls') + '-' + uid
+    if (!target.edit && choice !== 'dialogue') return 'xz-look-' + choice + '-' + uid
   }
   return 'xz-view-' + uid
 }
@@ -56,6 +57,8 @@ export const reasons: Record<
   | 'noRevision'
   | 'controlsOnly'
   | 'ocrOnly'
+  | 'watchLimit'
+  | 'watchExpired'
   | 'readerMissing'
   | 'readerFailed'
   | 'readerHost'
@@ -66,6 +69,8 @@ export const reasons: Record<
 > = {
   controlsOnly: '仅检查控件，未能确认目标。本次没有截图。',
   ocrOnly: '请说出窗口和要找的文字，例如“定位记事本窗口里的查找按钮”。本次没有截图。',
+  watchLimit: '请指定 1 到 10 秒的观察时间，例如“持续观察 Chrome 窗口里的下一页按钮是否出现，最多 5 秒”。',
+  watchExpired: '观察时间已到，未能确认目标，已停止观察。',
   readerMissing: '所选视觉模型不可用，本次没有发送画面。请在 XiaozhiDive 设置里检查模型。',
   readerFailed: '没有收到可靠的视觉结论。未改用其他模型或重复发送。',
   readerHost: 'DSH 当前的截图配置要求会话模型支持图片。本次没有发送画面。',
@@ -171,22 +176,22 @@ function inspectionReport(result: unknown, id: string, content: unknown) {
   if (target?.kind !== 'window' || target.edit) return
   const control = controlQuery(text, target)
   if (result.method === 'locate') {
-    const items = locationQuery(text, target)
-    if (items)
+    const query = locateRequest(text, target)
+    if (query && query !== 'watchLimit')
       return locationReport(
         result.value,
-        items.length,
-        choice !== 'controls' && (!watching(text) || choice === 'ocr'),
+        query.items.length,
+        choice !== 'controls' && (!query.watch || choice === 'ocr'),
       )
     return
   }
+  if (watching(text)) return
   if (result.method === 'control' && control && result.value === control)
     return inspectionText({ request: id, method: 'control', value: control })
   if (
     (result.method === 'reader' || (result.method === 'review' && modelKey(choice))) &&
     choice !== 'controls' &&
     choice !== 'ocr' &&
-    !watching(text) &&
     Object.hasOwn(verdicts, result.value)
   )
     return inspectionText(

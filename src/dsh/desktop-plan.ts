@@ -109,7 +109,9 @@ export class DesktopPlan {
     this.#reply = reply
     this.#action = action
   }
-  batchResult(text: string) {
+  // An undefined reply hands an unsupported, untouched request back to DSH.
+  // This still requires both the live and persisted receipts in decide().
+  batchResult(text: string | undefined) {
     if (this.#action === batchTool && this.#ticket?.name === batchTool && !this.#finished)
       this.#reply = text
   }

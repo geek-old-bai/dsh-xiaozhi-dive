@@ -11,36 +11,39 @@
 </p>
 
 <p align="center">
-  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.11</code> · TypeScript · <a href="LICENSE">MIT</a>
+  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.12</code> · TypeScript · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
   <a href="#install">Install</a> · <a href="#usage">First task</a> · <a href="#settings">Settings</a> · <a href="#privacy">Privacy</a> · <a href="#development">Development</a>
 </p>
 
-XiaozhiDive is an independent DSH plugin by [geek-old-bai](https://github.com/geek-old-bai). It adds **DSH Assistant** to the Xiaozhi client so you can adjust tasks during a call.
+XiaozhiDive is an independent DSH plugin by [geek-old-bai](https://github.com/geek-old-bai). It includes a Xiaozhi client and **DSH Assistant** so you can adjust tasks during a call.
 
-> **Where do I start?** Open **Xiaozhi client → DSH Assistant** in the sidebar to pick a conversation. Already in the right chat? Use **Call Xiaozhi** beside its message box. Use one call at a time.
+> **Where do I start?** Open a DSH conversation and select **Call Xiaozhi** on the robot at the top. The **Xiaozhi robot** switch just above your account controls visibility only. The robot is visible by default. To target a specific conversation, open **XiaozhiDive → DSH Assistant** in the sidebar. Use one call at a time.
 
-XiaozhiDive uses the DSH theme and extends the existing [Xiaozhi client](https://github.com/geek-old-bai/dsh-xiaozhi-client). The client handles device activation, OTA, wake words and audio. XiaozhiDive connects your instructions to a DSH conversation and shows what DSH actually accepted.
+The built-in [Xiaozhi client](https://github.com/geek-old-bai/dsh-xiaozhi-client) handles device pairing, OTA, wake words and audio. XiaozhiDive follows the DSH theme and shows which requests the selected conversation accepted.
 
 <a id="install"></a>
 
 ## Install
 
-**XiaozhiDive 0.1.11 is a separate Git plugin.** It uses the Xiaozhi client in the same DSH profile. This version is available on GitHub and has not been published to npm.
+**XiaozhiDive 0.1.12 works on its own.** Install it from Git or build from source. The plugin has no npm release.
+
+### Build the local copy
+
+With Node.js 24, Git and pnpm installed, run these commands from the XiaozhiDive source root.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run test:release
+```
+
+`pnpm install` runs `prepare` automatically. Run `pnpm run build` to rebuild manually. Keep the project directory in place while using this local installation.
 
 ### DSH Desktop
 
-Open **Plugins → Add plugin → Install third-party plugin**. Paste one Git URL at a time.
-
-**1. Install and enable Xiaozhi client 0.6.9.** Skip this step if it is already enabled. Paired devices stay activated.
-
-```text
-https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c
-```
-
-**2. Install and enable XiaozhiDive in the same profile.**
+Open **Plugins → Add plugin → Install third-party plugin**. Paste the Dive Git URL below or enter the absolute path to the built project root.
 
 ```text
 https://github.com/geek-old-bai/dsh-xiaozhi-dive.git
@@ -50,32 +53,49 @@ If DSH asks for build permission, approve only Git plugins you trust. Keep `bloc
 
 ### DSH Web CLI
 
-Install both plugins in the `web` profile with one command.
+Choose one command. Run the first from the parent directory of the built project, or use the second to install from Git.
 
 ```sh
-dsh plugin --profile web add "git+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c" "git+https://github.com/geek-old-bai/dsh-xiaozhi-dive.git"
+dsh plugin --profile web add ./dsh-xiaozhi-dive
 ```
 
-### Build XiaozhiDive from source (optional)
-
-Enable the client in the target profile first. With Node.js 24, Git and pnpm installed, run the following commands. If you already have the source, start in the XiaozhiDive root and skip the first two lines.
+**Install from Git**
 
 ```sh
-git clone https://github.com/geek-old-bai/dsh-xiaozhi-dive.git
-cd dsh-xiaozhi-dive
-pnpm install --frozen-lockfile
-pnpm run test:release
+dsh plugin --profile web add "git+https://github.com/geek-old-bai/dsh-xiaozhi-dive.git"
 ```
 
-`pnpm install` runs `prepare` automatically. To rebuild manually, run `pnpm run build`. In the DSH plugin installer, enter the absolute path of the built project root and keep that directory in place.
+### Optional standalone client
+
+If you already use Xiaozhi client 0.6.9, leave it enabled in the same DSH profile. Dive uses its sidebar and MCP registry. To test this setup, you can install the pinned client separately.
+
+```text
+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c
+```
+
+Disabling or removing the standalone client restores the built-in service. Switching between clients ends the current call. Reconnect after the switch.
 
 <a id="usage"></a>
 
 ## First task
 
+### Follow the current conversation with the desktop robot
+
+1. The first time you select **Call Xiaozhi**, the guide explains device pairing, microphone access and computer control. If needed, choose **Device** to activate first. Select **Connect now** and allow microphone access when prompted. DSH asks for app permissions as needed for each task.
+2. Select **Wake up** or say “你好小智” when prompted. Select **Interrupt** to speak over a reply. If you switch from chat A to B during the call, new instructions go to B and work already submitted in A continues.
+3. Select **×** to hide the robot and keep talking. Use the red **Hang up** button to turn off the mic. When the robot is hidden, you can still hang up just above your account.
+
+**Desktop window.** The draggable robot stays on top when you switch apps. Windows uses the built-in Windows PowerShell and WPF. On Mac, it requires the Xcode Command Line Tools with Swift. If the native window is unavailable, the robot appears at the top of the DSH window.
+
+**Background audio.** The pinned client `11be46e` supports foreground Dive calls only. To keep talking while switching apps or minimizing DSH, use a newer client with `createDesktopVoice()`, such as the sibling development build described below. On Windows or Mac desktop, open **Voice settings → Mic & echo → Microphone processing** in the Xiaozhi client. Enable **Keep calls active when switching or minimizing windows** and save. Changes apply the next time the mic starts. Locking the screen, putting the computer to sleep or hanging up turns off the mic. Input pauses if the client cannot verify desktop status.
+
+### Pick a conversation in the sidebar
+
+In **DSH Assistant**, the voice link follows the conversation you select there. Changing this selection clears the sidebar draft and voice link.
+
 1. For voice, pair the device under **Xiaozhi → Device → Activation** if needed. To try text first, go directly to **DSH Assistant**.
 2. Select an existing top-level conversation. Type “Draw a red apple” and click the blue up arrow (**Send to DSH**) or press Ctrl/Cmd + Enter. During a task, send a correction immediately or choose **Queue next** to wait for the next turn.
-3. Enable **Link DSH**, then **Call Xiaozhi**. When wake mode is active, say “你好小智” and wait for the cue. Use **Original chat ↗** for history and permission requests. Changing the target clears the draft and voice link.
+3. Enable **Link DSH**, then **Call Xiaozhi**. When wake mode is active, say “你好小智” and wait for the cue. Use **Original chat ↗** for history and permission requests.
 
 The interface follows DSH’s language. The examples below use the Chinese voice commands recognized by the built-in rules. Some diagnostics are also in Chinese.
 
@@ -93,13 +113,17 @@ The interface follows DSH’s language. The examples below use the Chinese voice
 
 ## Settings
 
-All five switches under **DSH Settings → XiaozhiDive** start on. Windows sharing the same local storage stay in sync.
+**Built-in service.** The default sidebar entry is **XiaozhiDive**. Open **DSH Settings → XiaozhiDive → Xiaozhi client service** to configure the client. The built-in service has no separate settings entry.
+
+**Standalone client.** Its sidebar entry is visible by default. Open **Xiaozhi client → DSH Assistant**. The sidebar switch below appears only when Dive uses the standalone client.
+
+Under **DSH Settings → XiaozhiDive**, the robot is visible by default and the message box shortcut starts hidden. To add it, turn on **Show the Xiaozhi call button in the message box**. Windows sharing the same local storage stay in sync.
 
 | Switch | When off |
 | --- | --- |
 | Show Xiaozhi in the sidebar | Hides the icon and keeps the open panel, draft and call. Reopen it from **Settings → Xiaozhi client**. |
-| Show the Xiaozhi call button in the message box | Hides the idle shortcut. The hang-up control stays available during a call. |
-| Show the floating robot | Hides the robot. A compact control remains for background calls. |
+| Show the Xiaozhi call button in the message box | Hides the shortcut and keeps the current desktop call connected. |
+| Show the floating robot | Mirrors the switch above your account. The call continues and you can still hang up there. |
 | Use client task reports | Stops automatic readouts and clears queued announcements. You can still ask about the linked task. Re-enable for your next call. |
 | Prefer quick desktop actions | The DSH model plans desktop actions as usual. App permissions stay the same. |
 
@@ -120,24 +144,29 @@ You can also choose **Use the current model on demand** on its own or **Show the
 **Locate controls by name.** Use Chinese voice commands to locate up to 3 controls at once. The default mode takes no screenshots.
 
 - “定位记事本窗口里的查找按钮” asks where the Find button is in Notepad.
-- “持续观察 Chrome 窗口里的下一页按钮是否出现” asks Dive to watch for the Next Page button in Chrome. Only an explicit request to watch triggers repeated checks, up to 3 times at 500 ms intervals. Dive stops if it cannot confirm the same window.
+- “持续观察 Chrome 窗口里的下一页按钮是否出现” asks Dive to watch for the Next Page button in Chrome. Only an explicit request to watch triggers repeated checks, up to 3 times at 500 ms intervals. Dive stops if it cannot confirm the same window. Append “，最多 5 秒” to set a time limit of 1 to 10 whole seconds, including permission prompts. Checks stop when the target appears.
 
 With **Controls, then local OCR if needed**, Dive captures the window authorized in DSH only if it cannot find a control or determine its position. It uses the built-in text recognition in Windows or macOS. Only this mode allows screenshots during repeated checks. Dive never sends the image to a model automatically. It caches the image reference and locations for up to 8 seconds within the task. DSH may retain screenshot attachments.
 
 ## Desktop tasks and timings
 
-**Prefer quick desktop actions** is on by default. Where supported, XiaozhiDive can choose the steps locally to open Calculator and a few other system apps. For web tasks it can preload the DSH computer use rules. The DSH model still plans browsing and other complex actions. DSH manages app permissions and tool execution in both modes.
+**Prefer quick desktop actions** is on by default. XiaozhiDive can plan how to open Calculator and a few other system apps locally. The DSH model plans complex web tasks. DSH manages app permissions and tool execution in both modes.
 
 **Quick actions by voice in Chinese**
 
-- “在记事本窗口点击查找按钮” requests a single click on Find in Notepad. On macOS, quick actions support only button and link clicks.
-- “在 Chrome 窗口向下滚动两次，然后点击下一页按钮” scrolls down twice in Chrome, then clicks Next Page. A Windows browser can handle up to 3 scrolls followed by 1 click per request.
+- “在记事本窗口点击查找按钮” clicks Find in Notepad.
+- “在 Chrome 窗口向下滚动两次，然后点击下一页按钮” scrolls down twice in Chrome, then clicks Next Page. Supported Windows and macOS browsers allow up to 3 scrolls followed by 1 click. On Mac, each step scrolls 4 lines. Dive proceeds only if at least two visible elements in the same window move by the same amount in the expected direction.
+- “打开百度” opens Baidu. “打开小红书搜索小熊” searches Xiaohongshu for bears. Quick mode supports home pages and simple searches on Baidu, Xiaohongshu and Bilibili. Dive needs a single matching Chrome or Edge window already open. It enters a preset site URL only after verifying that the new tab’s address bar is empty, focused and writable. It checks the destination and never retries automatically if the outcome is unclear.
 
 Quick clicks require a unique, enabled control on the allowlist. Dive never clicks OCR coordinates. The receipt distinguishes sending an action from observing a change on screen.
 
-Clear commands such as “Open Paint” skip a separate intent model request. Independent actions queue behind running work. After a browser tool receipt, try “Scroll down” within 90 seconds in the same call. On Windows, a supported DSH agent can request one verified scroll on a uniquely identified browser document. Uncertain results are never retried automatically.
+Clear commands such as “Open Paint” skip a separate intent model request. Independent actions queue behind running work. Within 90 seconds of a browser tool receipt, try “Scroll down” in the same call. After a search, if the latest page result is still valid, say “打开第一个” (open the first result) or “点下一页” (click Next Page). Specify the target again if the window, conversation or task changes. On Windows, the DSH model can also request a single verified scroll in a uniquely identified browser document.
 
-Expand **Desktop task timings** in XiaozhiDive settings to see medians and P95. Only durations and outcome flags for the last 50 samples are stored locally. You can clear them here. Run time includes waiting for your response and excludes queue time.
+Expand **Desktop task timings** in XiaozhiDive settings to see medians and P95. CUA tool time counts overlapping calls only once. Model streaming time adds up the intervals from the first to the last chunk of each response, excluding the wait for the first chunk. Run time includes waiting for your response and excludes queue time. Only durations and outcome flags for the last 50 samples are stored locally. You can clear them here.
+
+While a task runs, ask “画的是什么动物” (which animal is being drawn) or “上一轮的结果是什么” (what was the previous result). Dive reads a verified summary of the current progress or the immediately preceding turn in this session without queuing work or capturing the screen.
+
+If SenseVoice is ready in Auto or SenseVoice mode, Dive can check a truncated drawing caption locally while waiting for Xiaozhi’s transcript to settle. It never acts on that preliminary check alone.
 
 <a id="privacy"></a>
 
@@ -153,7 +182,7 @@ Expand **Desktop task timings** in XiaozhiDive settings to see medians and P95. 
 
 ## Development
 
-Build [Xiaozhi client 0.6.9](https://github.com/geek-old-bai/dsh-xiaozhi-client) in the sibling folder `../dsh-xiaozhi-client`. From the XiaozhiDive root, run the following commands.
+Place the [Xiaozhi client 0.6.9 source](https://github.com/geek-old-bai/dsh-xiaozhi-client) in the sibling folder `../dsh-xiaozhi-client`. Run these commands from the XiaozhiDive root.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
@@ -161,7 +190,9 @@ pnpm run dev
 pnpm test
 ```
 
-Install the absolute path of `.local/development` only in a separate test profile with neither plugin installed. The development build links to the sibling client and registers both plugins automatically. Rebuild both projects after changing the client. The tests simulate calls, DSH sessions and screenshots. Verify live behavior separately.
+Install `.local/development` by absolute path in a separate test profile. This build embeds the sibling source and registers only Dive. Run `pnpm run dev` again after editing the client. To test client sharing, also enable the standalone client in the test profile. The automated tests simulate calls, sessions and screenshots.
+
+[Extension guide in Chinese](docs/developers.md) · [TypeScript API](types/api.d.ts)
 
 ## License
 

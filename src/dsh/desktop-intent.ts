@@ -12,6 +12,7 @@ export type DesktopIntent = {
   kind: 'open' | 'search' | 'navigate' | 'sequence'
   target?: string
   query?: string
+  resultIndex?: number
   pages?: number
   moves?: Move[]
   batch?: ControlBatch
@@ -175,6 +176,26 @@ function reviewPages(text: string) {
   return ones === undefined ? digit(tens) : (tens ? digit(tens) : 1) * 10 + (ones ? digit(ones) : 0)
 }
 
+function resultNumber(action: string, allowShort: boolean) {
+  const match =
+    /^(?:点一下|点开|点击|点|打开|进入) *第 *([一二两三四五六七八九十1-9]|10) *(?:个|条|项) *((?:搜索)?结果)?$/u.exec(
+      action,
+    )
+  if (!match || (!allowShort && !match[2])) return
+  return Number(match[1]) || '〇一二三四五六七八九十'.indexOf(match[1].replace('两', '二'))
+}
+
+export function shortResult(text: string) {
+  const body = requestBody(text)
+  return !body.endsWith('结果') && !!resultNumber(body, true)
+}
+
+export function vaguePageTarget(text: string) {
+  return /^(?:回到上一个|(?:点击|点一下|点开|点)(?:左边|右边|上面|下面)?(?:那个|这个))$/u.test(
+    requestBody(text),
+  )
+}
+
 function readingRequest(value: string, target?: string): DesktopIntent | undefined {
   // Speech recognition can omit every comma. Split only on a named
   // reading operation with a page count, and validate the entire suffix.
@@ -183,6 +204,12 @@ function readingRequest(value: string, target?: string): DesktopIntent | undefin
   const split = clause >= 0 && (comma < 0 || clause < comma) ? clause : comma
   const query = (split < 0 ? value : value.slice(0, split)).trim()
   if (!topic(query)) return
+  // A search followed by an explicit result number stays one DSH task.
+  // A bare ordinal in a second clause must not expand an arbitrary prefix.
+  if (split >= 0 && target) {
+    const resultIndex = resultNumber(value.slice(split).replace(join, ''), false)
+    if (resultIndex) return { kind: 'sequence', target, query, resultIndex }
+  }
   const pages = split < 0 ? undefined : reviewPages(value.slice(split))
   if (split >= 0 && !pages) return
   return {
@@ -199,12 +226,10 @@ function relativeRequest(text: string, hasPage: boolean): DesktopIntent | undefi
   if (moves) return { kind: 'navigate', moves }
   // Even these single clicks require a fresh browser receipt. Never accept
   // arbitrary button names, options, purchases or form submission here.
-  if (
-    /^(?:(?:点击|点开|点一下|打开|进入)(?:下一页|上一页|第[一二三四五六七八九十1-9](?:个|条)搜索结果)|翻到(?:下一页|上一页))$/u.test(
-      action,
-    )
-  )
+  if (/^(?:(?:点击|点开|点一下|点|打开|进入|翻到)?(?:下一页|上一页)|翻一页)$/u.test(action))
     return { kind: 'navigate' }
+  const resultIndex = resultNumber(action, false)
+  if (resultIndex) return { kind: 'navigate', resultIndex }
   if (hasPage) {
     const prefix = search.exec(action)
     if (prefix) return readingRequest(action.slice(prefix[0].length))
@@ -213,9 +238,13 @@ function relativeRequest(text: string, hasPage: boolean): DesktopIntent | undefi
   }
 }
 
-export function desktopIntent(text: string): DesktopIntent | undefined {
+export function desktopIntent(text: string, searchContext = false): DesktopIntent | undefined {
   if (!text || text.length > 120 || /[\p{C}\p{Zl}\p{Zp}]/u.test(text) || vetoAutomatic(text)) return
   let body = requestBody(text)
+  if (searchContext) {
+    const resultIndex = resultNumber(body, true)
+    if (resultIndex) return { kind: 'navigate', resultIndex }
+  }
   const batch = parseBatch(body)
   if (batch) return { kind: 'sequence', target: batch.app, batch }
   if (!body || /[^\p{Script=Han}a-z0-9 ,、]/iu.test(body)) return

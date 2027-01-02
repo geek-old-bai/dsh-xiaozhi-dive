@@ -16,13 +16,17 @@ export function bindPreferences(
   core: unknown,
   ui: Pick<XiaozhiUI, 'controlVisibility'>,
   prefs: ReturnType<typeof createPreferences>,
+  ownsRobot = false,
 ) {
   let current = prefs.get()
-  const controls = ui.controlVisibility?.({ sidebar: current.sidebar, floating: current.floating })
+  const controls = ui.controlVisibility?.({
+    sidebar: current.sidebar,
+    floating: !ownsRobot && current.floating,
+  })
   let restoreReports = installReports(core, current.reports)
   const off = prefs.subscribe((next) => {
     if (current.sidebar !== next.sidebar || current.floating !== next.floating)
-      controls?.update({ sidebar: next.sidebar, floating: next.floating })
+      controls?.update({ sidebar: next.sidebar, floating: !ownsRobot && next.floating })
     if (current.reports !== next.reports) restoreReports = installReports(core, next.reports)
     current = next
   })

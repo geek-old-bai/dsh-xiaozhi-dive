@@ -92,6 +92,25 @@ export function latestProgress(entries: readonly EventEntry[]): Progress | undef
   return
 }
 
+// During execution consult only the immediately preceding complete turn,
+// never scan backwards through failed, truncated or private answers.
+export function priorProgress(entries: readonly EventEntry[]): Progress | undefined {
+  const start = entries.findLastIndex((r) => r.type === 'event' && r.event.type === 'turn/start')
+  if (start < 1) return
+  const live = entries.slice(start + 1)
+  if (live.some((r) => r.type === 'event' && r.event.type === 'turn/end')) return
+  const input = live.findLast((r) => r.type === 'event' && inputOf(r.event))
+  if (!input || inputOf(input.event)?.kind !== 'user') return
+  const prior = entries.slice(0, start)
+  const previous = prior.findLastIndex((r) => r.type === 'event' && r.event.type === 'turn/start')
+  if (previous < 0) return
+  const item = latestProgress(prior)
+  if (item?.outcome !== 'complete' || item.input <= prior[previous].event.seq) return
+  const summary = item.summary.replace(/^本轮已结束。/u, '上一轮回执。')
+  if (!safeSummary(summary)) return
+  return { ...item, summary }
+}
+
 const setting = 'dsh-xiaozhi-dive.progress.v1'
 export function automaticProgress() {
   try {

@@ -72,8 +72,10 @@ test('分开统计提交、排队、首个 CUA 调用与返回，授权等待只
       queueMs: 12,
       firstToolMs: 10,
       firstReturnMs: 30,
+      toolMs: 23,
       waitingMs: 22,
       runMs: 50,
+      totalMs: 70,
       failed: 1,
       cancelled: 0,
       toolFailed: 1,
@@ -139,6 +141,7 @@ test('并行提交的 ID 分别计时，先结束的结果不会被迟到的接�
     acceptedMs: 7,
     queueMs: 19,
     runMs: 5,
+    totalMs: 31,
     waitingMs: 0,
     failed: 1,
     cancelled: 0,
@@ -175,7 +178,106 @@ test('删掉未提交的请求，释放会话不串接后来的回执，也不�
   assert.equal(totals.toolFailed, 0)
   assert.equal(totals.durations.firstToolMs.p95, 0)
   assert.equal(totals.durations.firstReturnMs.n, 0)
+  assert.equal(totals.durations.toolMs.n, 0)
   assert.equal(totals.durations.runMs.p95, 86_400_000 * 30)
+})
+
+test('只计量已报告用量的模型流，压缩分片按相邻时间差累计，工具间隙不计入模型时间', () => {
+  const { timer, at, stats, store } = setup()
+  timer.submitted('private-id', 6)
+  at(11)
+  timer.started('private-id')
+  const usage = { inputTokens: 7, outputTokens: 2 }
+  const records = [
+    { type: 'chunk', time: 1700000100100 },
+    { type: 'reasoning-chunks', time0: 1700000100102, dt: [1, 2], texts: ['private-data'] },
+    {
+      type: 'tool-call-chunks',
+      time0: 1700000100106,
+      dt: [3, 5],
+      id: 'private-call',
+      args: ['private-arguments'],
+    },
+  ]
+  timer.stream(records, undefined)
+  timer.stream(records, usage)
+  at(31)
+  timer.tool()
+  at(36)
+  timer.returned(true)
+  at(46)
+  timer.tool()
+  at(49)
+  timer.returned(true)
+  timer.stream(
+    [
+      { type: 'text-chunks', time0: 1700000100245, dt: [2, 1] },
+      { type: 'chunk', time: 1700000100250 },
+    ],
+    usage,
+  )
+  at(70)
+  timer.finish('completed')
+  const d = stats().durations
+  assert.deepEqual(d.modelStreamMs, { n: 1, p50: 19, p95: 19 })
+  assert.deepEqual(d.toolMs, { n: 1, p50: 8, p95: 8 })
+  assert.equal(d.runMs.p50, 59)
+  assert.equal(d.totalMs.p50, 70)
+  assert.doesNotMatch(store.raw, /private|170000|outputTokens|inputTokens/)
+})
+
+test('无用量、单一时间点、残缺或倒退的模型流不虚构耗时，历史条目保留', () => {
+  const { timer, at, stats, store } = setup()
+  const usage = { outputTokens: 1 }
+  store.raw = JSON.stringify([
+    { acceptedMs: 2, queueMs: 3, runMs: 30, waitingMs: 0, failed: 0, cancelled: 0, toolFailed: 0 },
+  ])
+  for (const stream of [
+    undefined,
+    [],
+    [{ type: 'chunk', time: 100 }],
+    [
+      { type: 'chunk', time: 101 },
+      { type: 'chunk', time: 100 },
+    ],
+    [{ type: 'text-chunks', time0: 21, dt: [-1] }],
+    [{ type: 'reasoning-chunks', time0: Infinity, dt: [2] }],
+  ]) {
+    timer.submitted('id', 0)
+    timer.started('id')
+    timer.stream(stream, usage)
+    timer.finish('completed')
+  }
+  timer.submitted('next', 0)
+  timer.started('next')
+  timer.stream(
+    [
+      { type: 'chunk', time: 0 },
+      { type: 'chunk', time: 2 },
+    ],
+    undefined,
+  )
+  at(8)
+  timer.finish('completed')
+  assert.equal(stats().n, 8)
+  assert.equal(stats().durations.totalMs.n, 7)
+  assert.equal(stats().durations.modelStreamMs.n, 0)
+})
+
+test('有工具未返回时不把已完成的部分当成本轮工具总时长', () => {
+  const { timer, at, stats } = setup()
+  timer.submitted('id', 0)
+  timer.started('id')
+  timer.tool()
+  at(6)
+  timer.tool()
+  at(10)
+  timer.returned(true)
+  at(15)
+  timer.finish('cancelled')
+  assert.equal(stats().durations.toolMs.n, 0)
+  assert.equal(stats().durations.firstReturnMs.p50, 10)
+  assert.equal(stats().durations.totalMs.p50, 15)
 })
 
 test('只保留最近 50 条无标识样本，按阶段实际出现次数取中位与 P95，支持清空', () => {

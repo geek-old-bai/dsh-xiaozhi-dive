@@ -11,36 +11,39 @@
 </p>
 
 <p align="center">
-  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.11</code> · TypeScript · <a href="LICENSE">MIT</a>
+  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.12</code> · TypeScript · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
   <a href="#install">Instalación</a> · <a href="#usage">Primera tarea</a> · <a href="#settings">Ajustes</a> · <a href="#privacy">Privacidad</a> · <a href="#development">Desarrollo</a>
 </p>
 
-XiaozhiDive es un complemento independiente de DSH creado por [geek-old-bai](https://github.com/geek-old-bai). Añade el **Asistente DSH** al cliente Xiaozhi para que puedas ajustar tus tareas durante una llamada.
+XiaozhiDive es un complemento independiente de DSH creado por [geek-old-bai](https://github.com/geek-old-bai). Incluye el cliente Xiaozhi y el **Asistente DSH** para que puedas ajustar las tareas durante una llamada.
 
-> **¿Por dónde empiezo?** Abre **Cliente Xiaozhi → Asistente DSH** en la barra lateral para elegir una conversación. Si ya estás en el chat que buscas, pulsa **Llamar a Xiaozhi** junto al cuadro de mensaje. Usa una sola llamada a la vez.
+> **¿Por dónde empiezo?** Abre una conversación en DSH y pulsa **Llamar a Xiaozhi** en el robot de la parte superior. El interruptor **Robot de Xiaozhi** situado justo encima de tu cuenta solo controla su visibilidad. El robot aparece de forma predeterminada. Para elegir otra conversación, abre **XiaozhiDive → Asistente DSH** en la barra lateral. Usa una sola llamada a la vez.
 
-XiaozhiDive sigue el tema de DSH y amplía el [cliente Xiaozhi](https://github.com/geek-old-bai/dsh-xiaozhi-client). El cliente se ocupa de la activación del dispositivo, la conexión OTA, las palabras de activación y el audio. XiaozhiDive dirige tus instrucciones a DSH y muestra qué solicitudes ha aceptado.
+El [cliente Xiaozhi](https://github.com/geek-old-bai/dsh-xiaozhi-client) integrado se ocupa de la vinculación del dispositivo, la conexión OTA, las palabras de activación y el audio. XiaozhiDive sigue el tema de DSH y muestra qué solicitudes ha aceptado la conversación elegida.
 
 <a id="install"></a>
 
 ## Instalación
 
-**XiaozhiDive 0.1.11 se instala como complemento independiente desde Git.** Utiliza el cliente Xiaozhi del mismo perfil de DSH. Esta versión está disponible en GitHub y aún no se ha publicado en npm.
+**XiaozhiDive 0.1.12 funciona por sí solo.** Puedes instalarlo desde Git o compilarlo desde el código fuente. Aún no está disponible en npm.
+
+### Compilar la copia local
+
+Con Node.js 24, Git y pnpm instalados, ejecuta estos comandos desde la carpeta raíz de XiaozhiDive.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run test:release
+```
+
+`pnpm install` ejecuta `prepare` automáticamente. Para volver a compilar de forma manual, ejecuta `pnpm run build`. Mantén la carpeta del proyecto en su sitio mientras uses la instalación local.
 
 ### DSH de escritorio
 
-Abre **Complementos → Añadir complemento → Instalar complemento de terceros**. Pega cada URL de Git por separado.
-
-**1. Instala y habilita el cliente Xiaozhi 0.6.9.** Omite este paso si ya está habilitado. Los dispositivos vinculados conservan su activación.
-
-```text
-https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c
-```
-
-**2. Instala y habilita XiaozhiDive en el mismo perfil.**
+Abre **Complementos → Añadir complemento → Instalar complemento de terceros**. Pega la URL de Git de Dive o introduce la ruta absoluta de la carpeta raíz del proyecto compilado.
 
 ```text
 https://github.com/geek-old-bai/dsh-xiaozhi-dive.git
@@ -50,32 +53,49 @@ Si DSH solicita permiso para compilar, autoriza solo los complementos de Git en 
 
 ### DSH Web desde la línea de comandos
 
-Instala ambos complementos en el perfil `web` con un solo comando.
+Elige un comando. Ejecuta el primero desde la carpeta que contiene el proyecto compilado o usa el segundo para instalar desde Git.
 
 ```sh
-dsh plugin --profile web add "git+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c" "git+https://github.com/geek-old-bai/dsh-xiaozhi-dive.git"
+dsh plugin --profile web add ./dsh-xiaozhi-dive
 ```
 
-### Compilar XiaozhiDive desde el código fuente (opcional)
-
-Habilita primero el cliente en el perfil de destino. Con Node.js 24, Git y pnpm instalados, ejecuta estos comandos. Si ya tienes el código fuente, abre la carpeta raíz de XiaozhiDive y omite las dos primeras líneas.
+**Instalar desde Git**
 
 ```sh
-git clone https://github.com/geek-old-bai/dsh-xiaozhi-dive.git
-cd dsh-xiaozhi-dive
-pnpm install --frozen-lockfile
-pnpm run test:release
+dsh plugin --profile web add "git+https://github.com/geek-old-bai/dsh-xiaozhi-dive.git"
 ```
 
-`pnpm install` ejecuta `prepare` automáticamente. Para volver a compilar manualmente, ejecuta `pnpm run build`. En el instalador de complementos de DSH, introduce la ruta absoluta de la carpeta raíz del proyecto compilado y mantenla en esa ubicación.
+### Cliente independiente opcional
+
+Si ya usas el cliente Xiaozhi 0.6.9, déjalo habilitado en el mismo perfil de DSH. Dive comparte su barra lateral y el registro de herramientas MCP. Para probar esta configuración, puedes instalar por separado la revisión del cliente indicada aquí.
+
+```text
+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c
+```
+
+Al deshabilitar o desinstalar el cliente independiente, Dive vuelve al servicio integrado. El cambio de cliente termina la llamada en curso. Vuelve a conectarte después del cambio.
 
 <a id="usage"></a>
 
 ## Primera tarea
 
+### Seguir la conversación actual con el robot de escritorio
+
+1. Al pulsar **Llamar a Xiaozhi** por primera vez, una guía explica la vinculación, el acceso al micrófono y el control del equipo. Si aún no has activado el dispositivo, pulsa **Dispositivo** para vincularlo. Elige **Continuar y conectar** y permite el acceso al micrófono cuando se te solicite. DSH pedirá permiso para controlar aplicaciones cuando la tarea lo requiera.
+2. Pulsa **Activar** o di «你好小智» cuando el robot espere la palabra de activación. Pulsa **Interrumpir** para hablar durante una respuesta. Si cambias del chat A al B, la llamada continúa y las nuevas instrucciones van al B. Las tareas enviadas al A siguen en curso.
+3. Pulsa **×** para ocultar el robot sin terminar la llamada. Para apagar el micrófono, pulsa el botón rojo **Colgar**. Con el robot oculto, puedes colgar justo encima de tu cuenta.
+
+**Ventana de escritorio.** Puedes arrastrar el robot y mantenerlo visible al cambiar de aplicación. Windows usa Windows PowerShell y WPF, incluidos en el sistema. En Mac se necesitan las herramientas de línea de comandos de Xcode con Swift. Si la ventana nativa no está disponible, el robot aparece en la parte superior de DSH.
+
+**Audio en segundo plano.** El cliente fijado en `11be46e` solo permite llamadas de Dive en primer plano. Para seguir hablando al cambiar de aplicación o minimizar DSH, necesitas un cliente más reciente con `createDesktopVoice()`, como la versión de desarrollo descrita más abajo. En Windows o Mac, abre **Ajustes de voz → Micrófono y eco → Micrófono** en el cliente Xiaozhi. Activa **Mantener la llamada al cambiar o minimizar ventanas** y guarda los cambios. Se aplican la próxima vez que actives el micrófono. Al bloquear la pantalla, suspender el equipo o colgar, el micrófono se apaga. Si no se puede verificar el estado del escritorio, se pausa la entrada de audio.
+
+### Elegir una conversación en la barra lateral
+
+En **Asistente DSH**, la voz se vincula a la conversación que eliges en la barra lateral. Al cambiar esa selección, se borran el borrador y el vínculo de voz.
+
 1. Para usar la voz, vincula el dispositivo en **Xiaozhi → Dispositivo → Activación** si aún no lo has hecho. Para probar con texto, entra directamente en **Asistente DSH**.
 2. Elige una conversación principal existente. Escribe «Dibuja una manzana roja» y pulsa la flecha azul hacia arriba (**Enviar a DSH**) o Ctrl/Cmd + Enter. Si hay una tarea en curso, envía una corrección inmediata o pulsa **En cola** para dejarla para el siguiente turno.
-3. Activa **Vincular DSH** y pulsa **Llamar a Xiaozhi**. Si el dispositivo espera la palabra de activación, di «你好小智» y espera la señal. En **Chat original ↗** puedes ver el historial y gestionar permisos. Al cambiar de conversación se borra el borrador y se desvincula la voz.
+3. Activa **Vincular DSH** y pulsa **Llamar a Xiaozhi**. Si el dispositivo espera la palabra de activación, di «你好小智» y espera la señal. En **Chat original ↗** puedes ver el historial y gestionar permisos.
 
 La interfaz sigue el idioma de DSH. Estos ejemplos usan los comandos en chino que reconocen las reglas integradas. Algunos diagnósticos también se muestran en chino.
 
@@ -93,13 +113,17 @@ La interfaz sigue el idioma de DSH. Estos ejemplos usan los comandos en chino qu
 
 ## Ajustes
 
-Los cinco controles de **Ajustes de DSH → XiaozhiDive** están activados de forma predeterminada. Las ventanas que comparten el almacenamiento local sincronizan los cambios.
+**Servicio integrado.** De forma predeterminada verás **XiaozhiDive** en la barra lateral. Configura el cliente en **Ajustes de DSH → XiaozhiDive → Servicio del cliente Xiaozhi**. El servicio integrado carece de una página de ajustes independiente.
+
+**Cliente independiente.** Su entrada en la barra lateral está visible de forma predeterminada. Abre **Cliente Xiaozhi → Asistente DSH**. El interruptor para mostrar el cliente en la barra lateral solo aparece en este modo.
+
+En **Ajustes de DSH → XiaozhiDive**, el robot aparece de forma predeterminada y el acceso del cuadro de mensaje se oculta. Para añadirlo, activa **Mostrar el botón de llamada de Xiaozhi en el cuadro de mensaje**. Las ventanas que comparten el almacenamiento local sincronizan los cambios.
 
 | Control | Al desactivarlo |
 | --- | --- |
 | Mostrar Xiaozhi en la barra lateral | Oculta el icono y conserva el panel abierto, el borrador y la llamada. Puedes abrir el panel desde **Ajustes → Cliente Xiaozhi**. |
-| Mostrar el botón de llamada de Xiaozhi en el cuadro de mensaje | Oculta el acceso cuando no hay llamada. Durante la llamada puedes seguir colgando. |
-| Mostrar el robot flotante | Oculta el robot y conserva un control compacto para las llamadas en segundo plano. |
+| Mostrar el botón de llamada de Xiaozhi en el cuadro de mensaje | Oculta el acceso y mantiene la llamada de escritorio en curso. |
+| Mostrar el robot flotante | Se sincroniza con el interruptor situado encima de tu cuenta. La llamada continúa y puedes colgar allí. |
 | Usar los informes de tareas del cliente | Detiene la lectura automática y vacía la cola de avisos. Puedes seguir preguntando por el progreso de la tarea vinculada. Al reactivarlo se aplicará a la próxima llamada. |
 | Preferir acciones rápidas en el equipo | El modelo de DSH planifica las acciones como de costumbre. Los permisos de las aplicaciones se mantienen. |
 
@@ -120,24 +144,29 @@ También puedes elegir **Usar el modelo actual cuando sea necesario** de forma i
 **Localizar controles por nombre.** Usa órdenes de voz en chino para localizar hasta 3 controles a la vez. El modo predeterminado no hace capturas.
 
 - «定位记事本窗口里的查找按钮» pregunta dónde está el botón Buscar en el Bloc de notas.
-- «持续观察 Chrome 窗口里的下一页按钮是否出现» pide comprobar si aparece el botón Página siguiente en Chrome. Solo si lo pides expresamente, Dive repite la comprobación hasta un total de 3 veces a intervalos de 500 ms. Se detiene si no puede confirmar que sigue en la misma ventana.
+- «持续观察 Chrome 窗口里的下一页按钮是否出现» pide comprobar si aparece el botón Página siguiente en Chrome. Solo si lo pides expresamente, Dive repite la comprobación hasta un total de 3 veces a intervalos de 500 ms. Se detiene si no puede confirmar que sigue en la misma ventana. Añade «，最多 5 秒» para indicar un límite de 1 a 10 segundos enteros, incluida la espera de permisos. La comprobación termina al encontrar el objetivo.
 
 Con **Controles y OCR local si hace falta**, Dive solo captura la ventana autorizada en DSH si no encuentra un control o desconoce su posición. Usa el reconocimiento de texto de Windows o macOS. Solo este modo permite capturas durante las comprobaciones repetidas. Dive no envía la imagen automáticamente a ningún modelo. Conserva en caché la referencia a la imagen y las posiciones durante un máximo de 8 segundos dentro de la tarea. DSH puede conservar las capturas adjuntas.
 
 ## Acciones de escritorio y tiempos
 
-**Preferir acciones rápidas en el equipo** está activado de forma predeterminada. En sistemas compatibles, XiaozhiDive puede elegir los pasos en el equipo para abrir la Calculadora y algunas otras aplicaciones del sistema. Para tareas web, puede cargar de antemano las reglas de DSH para controlar el equipo. El modelo de DSH sigue planificando la navegación y otras acciones complejas. DSH gestiona los permisos y la ejecución de las herramientas en ambos modos.
+**Preferir acciones rápidas en el equipo** está activado de forma predeterminada. XiaozhiDive puede elegir en el equipo los pasos para abrir la Calculadora y algunas otras aplicaciones del sistema. El modelo de DSH planifica las tareas web complejas. DSH gestiona los permisos y la ejecución de las herramientas en ambos modos.
 
 **Acciones rápidas con órdenes de voz en chino**
 
-- «在记事本窗口点击查找按钮» pide hacer clic en Buscar en el Bloc de notas. En macOS el modo rápido solo permite pulsar botones y enlaces.
-- «在 Chrome 窗口向下滚动两次，然后点击下一页按钮» pide bajar dos veces en Chrome y pulsar Página siguiente. En un navegador de Windows se admiten hasta 3 desplazamientos seguidos de 1 clic por solicitud.
+- «在记事本窗口点击查找按钮» hace clic en Buscar en el Bloc de notas.
+- «在 Chrome 窗口向下滚动两次，然后点击下一页按钮» baja dos veces en Chrome y pulsa Página siguiente. Los navegadores compatibles de Windows y macOS admiten hasta 3 desplazamientos seguidos de 1 clic por solicitud. En Mac cada paso desplaza 4 líneas. Dive solo continúa si al menos dos elementos visibles de la misma ventana se mueven la misma distancia en el sentido indicado.
+- «打开百度» abre la página de inicio de Baidu. «打开小红书搜索小熊» busca «小熊» en Xiaohongshu. El modo rápido permite abrir las páginas de inicio y hacer búsquedas sencillas en Baidu, Xiaohongshu y Bilibili. Dive necesita identificar una única ventana de Chrome o Edge ya abierta. Solo introduce la dirección de un sitio predefinido si la barra de direcciones de la pestaña nueva está vacía, tiene el foco y permite escribir. Comprueba el destino y no repite la acción automáticamente si el resultado es incierto.
 
 El clic rápido requiere un único control habilitado que coincida y figure en la lista de permitidos. Dive nunca hace clic en coordenadas de OCR. El informe distingue entre el envío de la acción y la detección de un cambio en pantalla.
 
-Las órdenes claras, como «Open Paint», omiten la clasificación con el modelo. Las tareas independientes esperan en la cola. Tras recibir un resultado del navegador, puedes decir «Scroll down» en la misma llamada durante 90 segundos. En Windows, DSH puede desplazar una vez un documento identificado sin ambigüedad y comprobar el cambio.
+Las órdenes claras, como «Open Paint», omiten la clasificación con el modelo. Las tareas independientes esperan en la cola. Durante los 90 segundos posteriores a una respuesta de la herramienta del navegador, puedes decir «Scroll down» en la misma llamada. Tras una búsqueda, si la última respuesta de la página sigue vigente, puedes decir «打开第一个» (abrir el primer resultado) o «点下一页» (pulsar Página siguiente). Si cambias de ventana, conversación o tarea, vuelve a indicar el destino. En Windows, el modelo de DSH también puede desplazar una vez un documento identificado sin ambigüedad y comprobar el cambio.
 
-En los ajustes de XiaozhiDive puedes consultar la mediana y el P95 o borrar los datos. Solo se guardan en el equipo las duraciones y los indicadores de resultado de las últimas 50 muestras. La ejecución incluye la espera de tu respuesta y excluye la cola.
+En los ajustes de XiaozhiDive puedes consultar la mediana y el P95 o borrar los datos. El tiempo de las herramientas de CUA cuenta una sola vez los intervalos de llamadas simultáneas. El tiempo de transmisión del modelo suma los intervalos entre el primer bloque y el último de cada respuesta, sin la espera del primer bloque. La ejecución incluye la espera de tu respuesta y excluye la cola. Solo se guardan en el equipo las duraciones y los indicadores de resultado de las últimas 50 muestras.
+
+Durante una tarea puedes preguntar «画的是什么动物» (qué animal se está dibujando) o «上一轮的结果是什么» (cuál fue el resultado anterior). Dive lee un resumen verificado del progreso actual o del turno inmediatamente anterior de la misma sesión, sin encolar otra tarea ni capturar la pantalla.
+
+Si SenseVoice está disponible en modo automático o SenseVoice, Dive puede comprobar localmente una transcripción parcial de dibujo. Espera a que se estabilice el texto de Xiaozhi antes de actuar.
 
 <a id="privacy"></a>
 
@@ -153,7 +182,7 @@ En los ajustes de XiaozhiDive puedes consultar la mediana y el P95 o borrar los 
 
 ## Desarrollo
 
-Compila el [cliente Xiaozhi 0.6.9](https://github.com/geek-old-bai/dsh-xiaozhi-client) en la carpeta contigua `../dsh-xiaozhi-client`. Vuelve a la raíz de XiaozhiDive y ejecuta estos comandos.
+Coloca el [código fuente del cliente Xiaozhi 0.6.9](https://github.com/geek-old-bai/dsh-xiaozhi-client) en la carpeta contigua `../dsh-xiaozhi-client`. Ejecuta estos comandos desde la raíz de XiaozhiDive.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
@@ -161,7 +190,9 @@ pnpm run dev
 pnpm test
 ```
 
-Usa la ruta absoluta de `.local/development` solo en un perfil de prueba independiente en el que no esté instalado ninguno de los dos complementos. La versión de desarrollo enlaza el cliente de la carpeta contigua y registra ambos complementos automáticamente. Tras modificar el cliente, vuelve a compilar ambos proyectos. Las pruebas simulan llamadas, conversaciones y capturas. Comprueba el funcionamiento en un dispositivo real por separado.
+Instala `.local/development` mediante su ruta absoluta en un perfil de prueba separado. La versión de desarrollo integra el código de la carpeta contigua y solo registra Dive. Si modificas el cliente, vuelve a ejecutar `pnpm run dev`. Para probar el uso compartido, habilita también el cliente independiente en ese perfil. Las pruebas automáticas simulan llamadas, conversaciones y capturas.
+
+[Guía de extensiones en chino](docs/developers.md) · [API de TypeScript](types/api.d.ts)
 
 ## Licencia
 

@@ -13,6 +13,7 @@ import { extra, progressRequest, progressText, translation } from '../src/locali
 import { toolHandler } from '../src/tasks/tools-host.ts'
 import { MCP_PATH, MCP_TAG, DEVICE_PATH } from '../src/tasks/voice-contract.ts'
 import { Disclosure } from '../src/tasks/mcp/device.ts'
+import { isTurnContext, contextReply, type TurnContext } from '../src/tasks/mcp/context.ts'
 import { toolEvent, toolsFor, type ToolEvent } from '../src/tasks/mcp/contract.ts'
 
 test('the device bridge exposes only session operations and rejects unrelated payloads', () => {
@@ -21,12 +22,64 @@ test('the device bridge exposes only session operations and rejects unrelated pa
     toolsFor(mode)
       .map((tool) => tool.name)
       .sort()
-  assert.deepEqual(names('current'), [...common, 'dsh_route'].sort())
+  assert.deepEqual(names('current'), [...common, 'dsh_route', 'dsh_context'].sort())
   assert.deepEqual(names('dsh'), [...common, 'dsh_session_create', 'dsh_session_resume'].sort())
   assert.deepEqual(toolsFor('unknown' as 'current'), [])
   const action = { name: 'dsh_status', value: '' }
   assert.ok(toolEvent({ ticket: 1, action }, 'current'))
   assert.equal(toolEvent({ ticket: 1, action: { ...action, extra: 1 } }, 'current'), undefined)
+  assert.equal(toolEvent({ ticket: 1, action: { name: 'dsh_context', value: '' } }, 'current'), undefined)
+})
+
+const sampleContext: TurnContext = {
+  session: 'switched',
+  current: 'running',
+  previous: 'cancelled',
+  changed: true,
+}
+test('每轮预检只接受四个枚举或布尔字段，切换会话时明确上一轮所属', () => {
+  assert.match(
+    contextReply(sampleContext),
+    /会话已切换.*勿沿用.*当前执行中.*新会话上一轮已取消.*状态有变化/,
+  )
+  assert.match(contextReply(sampleContext), /不播报状态.*dsh_status.*dsh_result/)
+  for (const session of ['first', 'same', 'switched', 'unavailable'])
+    for (const current of [
+      'idle',
+      'running',
+      'approval',
+      'sending',
+      'complete',
+      'failed',
+      'cancelled',
+      'unavailable',
+    ])
+      for (const previous of ['none', 'complete', 'failed', 'cancelled', 'unknown'])
+        for (const changed of [true, false]) {
+          const data = { session, current, previous, changed }
+          assert.ok(isTurnContext(data))
+          assert.ok(contextReply(data).length <= 120)
+          if (session === 'unavailable')
+            assert.doesNotMatch(contextReply(data), /上一轮|上轮|已完成|执行中/)
+        }
+  const fallback = contextReply(undefined)
+  assert.match(fallback, /当前会话不可用/)
+  for (const data of [
+    null,
+    {},
+    [],
+    Object.create(sampleContext),
+    { ...sampleContext, current: '__proto__' },
+    { ...sampleContext, session: 'constructor' },
+    { ...sampleContext, previous: 'running' },
+    { ...sampleContext, changed: 1 },
+    { ...sampleContext, summary: '私密内容' },
+    { ...sampleContext, current: { text: '私密内容' } },
+    { ...sampleContext, sessionId: 'private' },
+  ]) {
+    assert.equal(isTurnContext(data), false)
+    assert.equal(contextReply(data), fallback)
+  }
 })
 
 test('XiaozhiDive follows client language without rewriting the receipt body or changing legacy clients', () => {
@@ -68,6 +121,7 @@ test('MCP leases are exclusive, mode constrained, and released on unload', async
   assert.equal(await send(key, 'open', 'kids'), false)
   assert.equal(await send(key, 'open'), true)
   assert.ok(registry.get('dsh_route'))
+  assert.ok(registry.get('dsh_context'))
   assert.equal(await send(other, 'open'), false)
   assert.equal(await send(other, 'close'), false)
   assert.equal(await send(key, 'close'), true)
@@ -75,6 +129,7 @@ test('MCP leases are exclusive, mode constrained, and released on unload', async
   assert.equal(await send(other, 'open', 'dsh'), true)
   assert.ok(registry.get('dsh_session_create'))
   assert.ok(!registry.get('dsh_route'))
+  assert.ok(!registry.get('dsh_context'))
   life.abort()
   assert.equal(registry.list().length, 0)
 })
@@ -103,11 +158,76 @@ test('unrelated speech and readout cannot authorize operations', () => {
   read.finish()
   assert.equal(read.allows('dsh_cancel'), false)
   assert.equal(read.allows('dsh_chat'), false)
+  assert.equal(read.allows('dsh_context'), false)
   assert.ok(read.reply('dsh_status', { outcome: 'complete', summary: '本轮已结束。苹果已画好。' }))
   assert.equal(
     read.reply('dsh_result', { outcome: 'complete', summary: '本轮已结束。苹果已画好。' }),
     false,
   )
+})
+
+test('预检只读本轮结束时的固定状态，不占工具票据、转写或唯一可分享摘要', async (t) => {
+  const life = new AbortController()
+  t.after(() => life.abort())
+  const registry = new McpRegistry()
+  const route = toolHandler(registry.api, life.signal)
+  const key = crypto.randomUUID()
+  let turn = 1
+  async function post(op: string, fields: object = {}) {
+    const req = new Request(new URL(MCP_PATH, origin), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-xiaozhi-voice': MCP_TAG },
+      body: JSON.stringify({ op, key, turn, ...fields }),
+    })
+    const reply = await route(req)
+    assert.equal(reply.status, 200)
+    return reply.json()
+  }
+  const call = (name: string, args: Record<string, string> = {}) =>
+    registry.get(name)!.handler(args, { signal: life.signal })
+  const preflight = () => call('dsh_context')
+  const refused = /未获确认/
+  await post('open', { mode: 'current' })
+  await post('listen')
+  assert.match(await preflight(), refused)
+  await post('finish', { context: sampleContext })
+  await post('finish', { context: { ...sampleContext, current: 'failed' } })
+  assert.match(await call('dsh_context', { prompt: '给我完整回执' }), refused)
+  assert.equal(preflight(), contextReply(sampleContext))
+  assert.match(await preflight(), refused)
+  await post('transcript', { text: '现在什么状态' })
+  const pending = call('dsh_status')
+  const { event } = await post('next')
+  assert.equal(event.ticket, 1)
+  assert.equal(event.action.name, 'dsh_status')
+  const value = { outcome: 'running', summary: '当前进展，正在检查画面。' }
+  assert.ok((await post('reply', { ticket: event.ticket, value })).ok)
+  assert.match(await pending, /正在检查画面/)
+  await post('end')
+  assert.match(await preflight(), refused)
+
+  // Synthetic readouts use the same registry but can only request their
+  // existing summary. A preflight must never become the readout's first ACK.
+  turn++
+  await post('listen', { report: true })
+  await post('finish', { context: sampleContext })
+  assert.match(await preflight(), refused)
+  const reading = call('dsh_status')
+  const read = (await post('next')).event
+  assert.equal(read.ticket, 2)
+  assert.ok((await post('reply', { ticket: read.ticket, value })).ok)
+  assert.match(await reading, /正在检查画面/)
+
+  for (const context of [undefined, { ...sampleContext, summary: '私密内容' }]) {
+    turn++
+    await post('listen')
+    await post('finish', { context })
+    assert.equal(preflight(), contextReply(undefined))
+  }
+  const guard = new Disclosure('current', false)
+  guard.finish(sampleContext)
+  assert.equal(guard.reply('dsh_context', { outcome: 'running' }), false)
+  assert.equal(guard.reply('dsh_context', { outcome: 'running', summary: value.summary }), false)
 })
 test(
   'client port + registry + MCP: query, reply, duplicate, interrupt, hang up',
@@ -185,14 +305,21 @@ test(
       assert.equal(listed(tool.name).description, tool.description)
       assert.deepEqual(listed(tool.name).inputSchema, tool.inputSchema)
     }
-    assert.match(listed('dsh_route').description, /每句只选一个工具/)
+    assert.match(listed('dsh_route').description, /每轮至多一个业务工具/)
+    assert.match(listed('dsh_context').description, /先静默调用一次/)
+    assert.deepEqual(listed('dsh_context').inputSchema.properties, {})
     assert.match(listed('dsh_chat').inputSchema.properties.prompt.description, /本轮用户原话/)
     assert.match(listed('dsh_chat').description, /收到本轮回执/)
     assert.match(listed('dsh_cancel').description, /不要取消任务/)
     assert.ok(names.includes('dsh_status') && names.includes('self.get_device_status'))
     assert.ok(names.every((n: string) => n.startsWith('dsh_') || n === 'self.get_device_status'))
     assert.ok((await port.send('listen')).ok)
-    assert.ok((await port.send('finish')).ok)
+    assert.ok((await port.send('finish', undefined, sampleContext)).ok)
+    call(10, 'tools/call', 'dsh_context')
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    assert.equal(packets.get(10).result.content[0].text, contextReply(sampleContext))
+    call(11, 'tools/call', 'dsh_context')
+    assert.ok(packets.get(11).error)
     call(2, 'tools/call', 'dsh_status')
     const event = await next.promise
     assert.equal(event.action.name, 'dsh_status')
@@ -200,6 +327,16 @@ test(
     assert.match(packets.get(2).result.content[0].text, /正在处理/)
     call(3, 'tools/call', 'dsh_status')
     assert.ok(packets.get(3).error)
+    // A second name still has its own quota. A missing preflight on the
+    // next turn must not block an otherwise valid business request.
+    next = Promise.withResolvers<ToolEvent>()
+    call(12, 'tools/call', 'dsh_result')
+    const second = await next.promise
+    assert.equal(second.action.name, 'dsh_result')
+    assert.equal(await port.reply(second.ticket, { outcome: 'blocked' }), true)
+    await port.send('abort')
+    assert.ok((await port.send('listen')).ok)
+    assert.ok((await port.send('finish')).ok)
     next = Promise.withResolvers<ToolEvent>()
     call(4, 'tools/call', 'dsh_result')
     const stale = await next.promise
