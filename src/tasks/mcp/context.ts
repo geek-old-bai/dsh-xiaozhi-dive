@@ -14,7 +14,7 @@ export type TurnContext = {
 const sessions = {
   first: '首次关联',
   same: '同一会话',
-  switched: '会话已切换，勿沿用上个会话的对象',
+  switched: '会话已切换，勿沿用旧对象',
   unavailable: '会话不可用',
 }
 const states = {
@@ -58,7 +58,7 @@ export function isTurnContext(raw: unknown): raw is TurnContext {
 // renderer text or treat a previous task's state as a receipt for this turn.
 export function contextReply(raw: unknown): string {
   const guidance =
-    '仅供判断意图，提交看本轮回执。聊天或新任务不播报状态。问进度用 dsh_status，问结果用 dsh_result。'
+    '仅指定或须用电脑才转交。其余先查自身能力。平时不播报状态。状态含摘要用 dsh_status，摘要或结果用 dsh_result。'
   if (!isTurnContext(raw) || raw.session === 'unavailable') return '当前会话不可用。' + guidance
   const last = (raw.session === 'switched' ? '，新会话上一轮' : '，上轮') + previous[raw.previous]
   return (
@@ -67,7 +67,7 @@ export function contextReply(raw: unknown): string {
     states[raw.current] +
     last +
     (raw.changed ? '，状态有变化。' : '。') +
-    '问下一步才建议' +
+    '若问下一步，' +
     next[raw.current] +
     '。' +
     guidance

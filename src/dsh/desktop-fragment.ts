@@ -26,7 +26,7 @@ function slot(raw: string) {
   if (opening) {
     const rest = action.slice(opening[0].length)
     if (!rest) return 'lead'
-    const follow = /^(.+?) *(?:[,、] *)?(?:然后|接着|再|并)? *(搜.*|查找|查一下|查一查)$/u.exec(rest)
+    const follow = /^(.+?) *(?:[,、] *)?(?:然后|接着|再|并)? *(搜.*|查找|查一下|查一查|找一下|找一找|找)$/u.exec(rest)
     if (follow && page.test(follow[1]) && search.exec(follow[2])?.[0] === follow[2]) return 'lead'
     return 'other'
   }

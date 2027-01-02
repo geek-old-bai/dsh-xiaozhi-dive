@@ -23,7 +23,7 @@ export function sameProgress(a?: Progress, b?: Progress) {
   )
 }
 
-function excerpt(text: string) {
+export function progressExcerpt(text: string) {
   if (!text || text.length > 3200) return
   // Remove inline product links or a simple generated asset name completely.
   // A path, code, personal detail or suspicious part anywhere else still
@@ -80,7 +80,7 @@ export function latestProgress(entries: readonly EventEntry[]): Progress | undef
     if (seq < 0 || input.kind === 'invalid') return
     const info = promptFacts(entries, i, true)
     if (!info || info.privatePrompt || info.history) return
-    const words = excerpt(ended ? text : (visionSummary(entries, text, false) ?? text))
+    const words = progressExcerpt(ended ? text : (visionSummary(entries, text, false) ?? text))
     if (!words) return
     const prefix = ended ? '本轮已结束。' : '当前进展，'
     const summary =

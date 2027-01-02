@@ -18,7 +18,7 @@ const tools = {
   inputSchema: { type: 'object', properties: {} },
 } as const
 
-for (const external of [undefined, '0.6.8', '0.6.9', '0.6.10', '0.6.11']) {
+for (const external of [undefined, '0.6.8', '0.6.9', '0.6.10', '0.6.11', '0.6.12']) {
   test(
     'Dive host owns only its own service and routes with ' +
       (external ? 'a standalone ' + external : 'an embedded') +
@@ -99,7 +99,7 @@ for (const external of [undefined, '0.6.8', '0.6.9', '0.6.10', '0.6.11']) {
           assert.equal(result.status, 200)
           const data = await result.json()
           assert.ok(
-            data.ok && data.version === '0.6.11' && data.channel === tag && data.revision === voiceRevision,
+            data.ok && data.version === '0.6.12' && data.channel === tag && data.revision === voiceRevision,
           )
         }
       }

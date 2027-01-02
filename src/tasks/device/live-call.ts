@@ -22,7 +22,7 @@ export type CallEvents = {
   context?(): TurnContext | undefined
   waitForDecision?: boolean
   reportNotice?(text: string): void
-  interrupted?(): void
+  interrupted?(timedOut?: boolean): void
   recovered?(): void
   localOnly?(text: string): boolean
   statusQuery?(text: string): boolean
@@ -35,6 +35,8 @@ export type CallEvents = {
   heard(text: string): Promise<Outcome | undefined>
   report(action: Action, transcript: string, outcome: Outcome | undefined): Report | Promise<Report>
   shared?(accepted: boolean): void
+  /** A non-silent decoded reply, independent of tool delivery and TTS markers. */
+  audible?(): void
   unverified?(): void
   missing?(): void
   retry?: VoiceSessionHooks['retry']
@@ -219,8 +221,7 @@ export class OfficialCall {
   /** Local readout uses the same echo reference as device Opus. A release
    * after an interruption must never clear the new utterance's pre-roll. */
   holdForReading() {
-    if (!this.#valid() || this.#phase !== 'ready' || !this.#gate || this.#localReading) return
-    this.#port.cancelWake()
+    if (!this.canReport || !this.#gate || this.#gate.speaking) return
     this.#localReading = true
     const id = ++this.#readingId
     this.#gate.setEngaged(true)
@@ -269,7 +270,7 @@ export class OfficialCall {
     if (this.#localReading && this.#port.cancelReport()) return
     if (!rearm && this.#port.cancelWake()) return
     if (!this.#valid() || !['hearing', 'waiting', 'speaking'].includes(this.#phase)) return
-    this.#events.interrupted?.()
+    this.#events.interrupted?.(rearm)
     const reporting = this.#port.cancelReport()
     this.#reset()
     this.#gate?.reset(rearm)
@@ -334,6 +335,7 @@ export class OfficialCall {
         detect: (word, progress) =>
           this.#valid() &&
           this.#phase === 'ready' &&
+          !this.#localReading &&
           this.#port.detect(
             word,
             this.#gate?.playback,
@@ -560,6 +562,9 @@ export class OfficialCall {
             this.#format.frameMs,
             () => this.#error(token),
             this.#gate?.playback,
+            () => {
+              if (this.#valid(token)) this.#events.audible?.()
+            },
           )
           this.#state(this.#turn?.needsReceipt || this.#turn?.localOnly ? 'waiting' : 'speaking')
         } else void this.#drain(token)

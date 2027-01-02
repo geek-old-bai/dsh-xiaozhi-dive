@@ -174,8 +174,8 @@ final class RobotView: NSView {
         case .error: colors = (0xc5314b, 0xff91a4, 0xff95a8)
         }
         let accent = color(f.dark ? colors.1 : colors.0), lit = color(colors.2)
-        pill(0, 0, 224, 58, 23, color(f.dark ? 0x394a65 : 0xd7e3f8))
-        pill(1, 1, 222, 56, 22, color(f.dark ? 0x192334 : 0xffffff))
+        pill(0, 0, 224, 58, 18, color(f.dark ? 0x47484d : 0xdee1e7))
+        pill(1, 1, 222, 56, 17, color(f.dark ? 0x292a2e : 0xffffff))
         pill(18, 48, 32, 3, 1.5, color(0x4774dd, 0.18))
         line(34, 10, 34, 16, 3, color(0x4375dd))
         dot(34, 9, 4, accent.withAlphaComponent(0.8 + 0.2 * sin(t * 4)))
@@ -215,12 +215,12 @@ final class RobotView: NSView {
         }
         let width: CGFloat = f.active ? 88 : 122
         label(f.label, CGRect(x: 68, y: 10, width: width, height: 18),
-              .systemFont(ofSize: 13, weight: .semibold), color(f.dark ? 0xf0f5ff : 0x172540))
+              .systemFont(ofSize: 13, weight: .semibold), color(f.dark ? 0xf3f4f6 : 0x21232a))
         dot(71, 38.5, 3, accent)
         label(f.action, CGRect(x: 79, y: 30, width: width-11, height: 17),
               .systemFont(ofSize: 11.5), accent)
         if f.active {
-            dot(endRect.midX, endRect.midY, 15, color(0xe63748))
+            dot(endRect.midX, endRect.midY, 15, color(f.dark ? 0xe84959 : 0xdc3546))
             line(169, 30, 185, 30, 3.8, .white, curve: -5)
             for x: CGFloat in [169,185] { line(x, 30, x, 32, 4.5, .white) }
         }

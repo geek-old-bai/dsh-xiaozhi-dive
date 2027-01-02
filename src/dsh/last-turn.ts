@@ -179,6 +179,13 @@ function receiptCounts(text: string) {
     .replace(/进行中\s+\/\s+待办\s+\/\s+阻塞(?=(?:\*\*)?[：:])/gu, '进行中、待办、阻塞')
 }
 
+// Drop the entire standalone playback reference, including its label, only
+// for a verified desktop turn. Extra parameters and inline links stay blocked.
+function playbackReference(line: string) {
+  const match = /^\s*(?:[-*+•]\s+)?播放页面[：:]\s*\[([^\][\x60\n]{1,96})\]\(https:\/\/(?:(?:www|m)\.)?youtube\.com\/watch\?v=[\w-]{11}\)\s*$/u.exec(line)
+  return !!match && !sensitive(match[1]) && !/(?:执行|命令|授权|审批|转发|上传|登录|发送|调用|跳过)/u.test(match[1])
+}
+
 export function speechTurn(entries: readonly EventEntry[]): LastTurn {
   const last = lastTurn(entries, true)
   const { text, end } = last
@@ -197,6 +204,7 @@ export function speechTurn(entries: readonly EventEntry[]): LastTurn {
       lines.push(line)
       continue
     }
+    if (last.computer === 'verified' && playbackReference(line)) continue
     const refs = [...line.matchAll(pattern)]
     if (!refs.length) return last
     for (const [, label, raw] of refs) {

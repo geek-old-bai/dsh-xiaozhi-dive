@@ -25,6 +25,12 @@ const searches: SiteRequest[] = [
     query,
     url: 'https://search.bilibili.com/all?keyword=' + encodeURIComponent(query),
   },
+  {
+    site: 'douyin',
+    browser: 'auto',
+    query,
+    url: 'https://www.douyin.com/search/' + encodeURIComponent(query),
+  },
 ]
 function fixture(req = home, mac = false) {
   const id = mac
@@ -185,6 +191,34 @@ function fixture(req = home, mac = false) {
   }
   return { s, run }
 }
+
+test('抖音站内搜索保留原词，核对解码路径、搜索框和结果，不进入文案筛选', async () => {
+  for (const mac of [true, false]) {
+    for (const text of [
+      '打开抖音找AI短剧',
+      '在抖音上找一下AI短剧',
+      '抖音搜索AI短剧',
+      '用浏览器打开抖音，搜索AI短剧',
+    ]) {
+      const req = siteRequest(desktopRequest(text)!, text)!
+      assert.equal(req.url, 'https://www.douyin.com/search/' + encodeURIComponent('AI短剧'), text)
+      const { s, run } = fixture(req, mac)
+      s.afterKey = () => {
+        s.current = decodeURIComponent(s.current) + '?type=general'
+      }
+      assert.equal(await run(), 'XZSITE_results_END')
+      assert.equal(s.writes.length, 3)
+      const wrong = fixture(req, mac)
+      wrong.s.afterKey = () => {
+        wrong.s.current = 'https://www.douyin.com/search/AI短句'
+      }
+      assert.equal(await wrong.run(), 'XZSITE_changed_END')
+    }
+  }
+  for (const text of ['打开抖音找我的密码', '不要在抖音找短剧', '打开抖音找短剧，算了', '打开抖音找']) {
+    assert.equal(desktopRequest(text), undefined, text)
+  }
+})
 
 test('Chrome、Edge 和唯一浏览器自动选择均只提交受限站点 URL，不触碰网页同名输入框', async () => {
   for (const req of [home, ...searches]) {
@@ -407,8 +441,7 @@ test('新标签未出现、地址栏已有输入、焦点移动、切窗或撤�
       if (mode === 'old') s.opened = false
       if (mode === 'draft') s.current = 'other'
       if (mode === 'form')
-        s.change = (t) =>
-          t.replace('[6] Edit focused', '[6] Edit').replace('[10] Edit', '[10] Edit focused')
+        s.change = (t) => t.replace('[6] Edit focused', '[6] Edit').replace('[10] Edit', '[10] Edit focused')
       if (mode === 'changed') s.windows[0].windowId = 'other'
       if (mode === 'lock') s.lock = true
       if (mode === 'gone') s.change = (t) => t.replace('Address and search bar', 'Other')

@@ -61,7 +61,9 @@ export class Readout {
     finish(result, abort)
   }
   cancel = () => this.#done('interrupted')
-  #fail = () => this.#done(this.#sent ? 'shared' : 'local')
+  // A timeout after the first audible packet must not replay the same
+  // announcement locally, even if the device omitted its final stop marker.
+  #fail = () => this.#done(this.#player?.audible ? 'voiced' : this.#sent ? 'shared' : 'local')
   begin(finish: (r: ReadoutResult, abort: boolean) => void) {
     this.#finish = finish
     if (this.#options.signal.aborted) return this.cancel()

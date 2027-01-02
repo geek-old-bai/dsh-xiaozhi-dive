@@ -36,7 +36,8 @@ export function progressQuestion(raw: string) {
 
 export function recallQuery(raw: string): Query | undefined {
   if (!raw || raw.length > 160 || /[\p{Cc}\p{Cf}]/u.test(raw)) return
-  if (taskControl(raw) === 'status') return 'status'
+  const control = taskControl(raw)
+  if (control === 'status' || control === 'result') return control
   const normal = raw.normalize('NFKC').replace(/[\s,、。!?：:]/gu, '')
   if (
     !normal ||

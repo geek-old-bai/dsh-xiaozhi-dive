@@ -36,59 +36,38 @@
   outline: 2px solid var(--xz-blue);
 }
 [data-xz-footer] {
+  position: relative;
   display: flex;
-  flex: 1;
-  min-width: 0;
+  flex: none;
   align-items: center;
-  margin: 3px 6px;
-  gap: 3px;
+  gap: 4px;
+}
+[data-xz-footer='wide'] {
+  margin-inline: auto 6px;
 }
 [data-xz-footer='rail'] {
   flex-direction: column;
-  margin: 3px 0;
 }
-[data-xz-footer] [data-xz-visibility] {
-  flex: 1;
-  min-width: 0;
-  height: 34px;
+[data-xz-footer] :is([data-xz-visibility], [data-xz-footer-end]) {
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 10px;
   color: var(--xz-sub);
-  padding: 6px 8px;
 }
-[data-xz-visibility] span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  text-align: left;
-  flex: 1;
-}
-[data-xz-visibility] svg,
-[data-xz-visibility] i {
-  flex-shrink: 0;
-}
-[data-xz-visibility] i {
-  width: 26px;
-  border-radius: 100px;
-  height: 16px;
-  background: color-mix(in srgb, currentColor 34%, transparent);
-}
-[data-xz-visibility] i:after {
-  content: '';
-  display: block;
-  border-radius: 100%;
-  height: 12px;
-  width: 12px;
-  background: white;
-  margin: 2px;
-  box-shadow: 0 1px 3px #0002;
-}
-[data-xz-visibility][aria-checked='true'] i {
-  background: var(--xz-blue);
-}
-[data-xz-visibility][aria-checked='true'] i:after {
-  transform: translateX(10px);
-}
-[data-xz-visibility][aria-checked='true'] svg {
+[data-xz-footer] [data-xz-visibility][aria-checked='true'] {
   color: var(--xz-blue);
+}
+[data-xz-footer] [role='alert'] {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 100%;
+  white-space: nowrap;
+  background: var(--xz-paper);
+  border: 1px solid var(--xz-rule);
+  border-radius: 6px;
+  padding: 4px 8px;
 }
 [data-xz-desktop-pet] {
   display: flex;
@@ -155,20 +134,98 @@
   white-space: nowrap;
 }
 [data-xz-info] {
+  box-sizing: border-box;
   max-height: 36vh;
-  max-width: min(84vw, 340px);
-  border-radius: 12px;
-  padding: 5px 10px;
+  width: min(92vw, 348px);
+  min-width: 0;
+  border-radius: 15px;
+  padding: 4px;
   overflow: auto;
   overflow-wrap: anywhere;
+  box-shadow: 0 6px 22px rgb(0 0 0 / 13%), 0 1px 3px rgb(0 0 0 / 5%);
+}
+[data-xz-info] > div {
+  padding: 5px 10px;
+}
+[data-xz-info] > button + div {
+  margin: 2px 6px 0;
+  padding: 4px 6px;
+  border-top: 1px solid var(--xz-rule);
 }
 [data-xz-info] [data-xz-detail] {
-  display: block;
-  white-space: nowrap;
-  max-width: 100%;
+  display: flex;
+  box-sizing: border-box;
+  justify-content: space-between;
+  border-radius: 11px;
+  min-width: 0;
+  width: 100%;
+  text-align: start;
+  padding: 6px 8px;
+}
+[data-xz-detail] svg {
+  flex: none;
+  color: var(--xz-sub);
+}
+[data-xz-detail][aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+[data-xz-note] {
+  color: var(--xz-sub);
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
-  text-align: left;
+}
+[data-xz-lines] {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  min-width: 0;
+  width: 100%;
+  align-items: baseline;
+  gap: 7px 9px;
+  font-size: 13px;
+  line-height: 20px;
+}
+[data-xz-row] {
+  display: contents;
+}
+[data-xz-speaker] {
+  color: var(--xz-sub);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  padding: 0 6px;
+  text-align: center;
+}
+[data-xz-row='小智'] [data-xz-speaker] {
+  color: var(--xz-blue);
+  background: color-mix(in srgb, var(--xz-blue) 12%, transparent);
+}
+[data-xz-row='我']:not(:only-child) [data-xz-clip] {
+  color: var(--xz-sub);
+}
+[data-xz-clip] {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-align: start;
+}
+[data-xz-detail][aria-expanded='false'] [data-xz-clip] > span {
+  display: block;
+  width: max-content;
+  white-space: nowrap;
+}
+[data-xz-detail][aria-expanded='true'] :is([data-xz-clip], [data-xz-note]) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-xz-detail][aria-expanded='false'] [data-xz-clip] > span {
+    width: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 [data-xz-info] p,
 [data-xz-guide] p {

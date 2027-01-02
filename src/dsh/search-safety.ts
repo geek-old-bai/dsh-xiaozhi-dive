@@ -10,9 +10,9 @@ type Guard = 'private' | 'withdrawn' | undefined
 // Use the same list to classify a named site and to protect a search with
 // a less specific verb, such as “在百度查一下”.
 const siteName =
-  /(?:小红书|哔哩哔哩|B *站|百度|知乎|必应|谷歌|浏览器|谷歌浏览器|火狐浏览器|苹果浏览器|淘宝|京东|微博|抖音|维基百科|Wikipedia|Xiaohongshu|Bilibili|Baidu|Google(?: Chrome)?|Bing|Chrome|(?:Microsoft )?Edge|Firefox|Safari|GitHub|YouTube)/iu
+  /(?:小红书|哔哩哔哩|B *站|百度|知乎|必应|谷歌|浏览器|谷歌浏览器|火狐浏览器|苹果浏览器|淘宝|京东|微博|抖音|Douyin|维基百科|Wikipedia|Xiaohongshu|Bilibili|Baidu|Google(?: Chrome)?|Bing|Chrome|(?:Microsoft )?Edge|Firefox|Safari|GitHub|YouTube)/iu
 export const page = new RegExp('^' + siteName.source + '$', 'iu')
-const verb = '(?:搜索一下|搜索|搜一下|搜一搜|查找|查一下|查一查|找一下|搜)'
+const verb = '(?:搜索一下|搜索|搜一下|搜一搜|查找|查一下|查一查|找一下|找一找|找(?!到|回)|搜)'
 const marker = new RegExp(verb + '|\\bsearch +(?:.{1,32}? +for +|for +)?', 'iu')
 
 // Only accept one restart across a pause before any topic was supplied.

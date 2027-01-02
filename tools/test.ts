@@ -44,7 +44,7 @@ if (dev) {
     assert.ok(pkg.files.includes(entry.slice(2)))
   }
 }
-assert.equal(manifest(source).version, '0.6.11')
+assert.equal(manifest(source).version, '0.6.12')
 assert.equal(pkg.version, manifest(root).version)
 assert.equal(pkg.license, 'MIT')
 assert.equal(pkg.icon, './icon.svg')

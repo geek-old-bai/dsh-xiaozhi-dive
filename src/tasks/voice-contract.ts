@@ -10,7 +10,7 @@ export * from '#core/voice-contract.ts'
 export function compatibleClient(client: { revision: string; version: string }) {
   return (
     client.revision === voiceRevision &&
-    ['0.6.8', '0.6.9', '0.6.10', clientVersion].includes(client.version)
+    ['0.6.8', '0.6.9', '0.6.10', '0.6.11', clientVersion].includes(client.version)
   )
 }
 

@@ -30,41 +30,47 @@ const inputs = ts.sys.readDirectory(
   [],
   ['src/**/*.ts', 'types/**/*.ts', 'tools/**/*.ts', 'tests/**/*.ts'],
 )
-const options: ts.CompilerOptions = {
-  target: ts.ScriptTarget.ES2024,
-  module: ts.ModuleKind.NodeNext,
-  strict: true,
-  noEmit: true,
-  allowImportingTsExtensions: true,
-  resolveJsonModule: true,
-  skipLibCheck: true,
-  verbatimModuleSyntax: true,
-  erasableSyntaxOnly: true,
-  types: ['node'],
-  typeRoots: [join(modules, '@types')],
-  paths: {
-    '#client-ui': [join(source, 'types/ui.d.ts')],
-    '#ui/*': [join(ui, '*')],
-    '#core/*': [join(source, 'src/*')],
-    '#embedded/*': [join(source, 'src/*')],
-    react: [join(modules, '@types/react/index.d.ts')],
-    ws: [join(modules, '@types/ws/index.d.ts')],
-    '@foxglove/wasm-bz2': [join(modules, '@foxglove/wasm-bz2/dist/index.d.ts')],
-  },
+// DevicePort has private fields. Type-check the two client installations
+// independently, keeping one class identity per TypeScript program.
+function checkTypes(client: string) {
+  const options: ts.CompilerOptions = {
+    target: ts.ScriptTarget.ES2024,
+    module: ts.ModuleKind.NodeNext,
+    strict: true,
+    noEmit: true,
+    allowImportingTsExtensions: true,
+    resolveJsonModule: true,
+    skipLibCheck: true,
+    verbatimModuleSyntax: true,
+    erasableSyntaxOnly: true,
+    types: ['node'],
+    typeRoots: [join(modules, '@types')],
+    paths: {
+      '#client-ui': [join(client, 'types/ui.d.ts')],
+      '#ui/*': [join(client, 'src/ui/*')],
+      '#core/*': [join(client, 'src/*')],
+      '#embedded/*': [join(client, 'src/*')],
+      react: [join(modules, '@types/react/index.d.ts')],
+      ws: [join(modules, '@types/ws/index.d.ts')],
+      '@foxglove/wasm-bz2': [join(modules, '@foxglove/wasm-bz2/dist/index.d.ts')],
+    },
+  }
+  const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram(inputs, options))
+  if (diagnostics.length) {
+    console.error(
+      ts.formatDiagnostics(diagnostics, {
+        getCanonicalFileName: (f) => f,
+        getCurrentDirectory: () => root,
+        getNewLine: () => '\n',
+      }),
+    )
+    throw Error('Dive type check failed')
+  }
 }
-const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram(inputs, options))
-if (diagnostics.length) {
-  console.error(
-    ts.formatDiagnostics(diagnostics, {
-      getCanonicalFileName: (f) => f,
-      getCurrentDirectory: () => root,
-      getNewLine: () => '\n',
-    }),
-  )
-  process.exit(1)
-}
+checkTypes(source)
 const stage = stageEmbedded(root, source)
 try {
+  checkTypes(stage.source)
   const define = await buildEmbedded(stage.source)
   for (const browser of [false, true]) {
     const name = browser ? 'client' : 'index'

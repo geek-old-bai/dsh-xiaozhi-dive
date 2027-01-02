@@ -199,7 +199,7 @@ $markup = @'
         </Setter>
       </Style>
     </Grid.Resources>
-    <Border Name="Shell" Margin="8,6,8,10" CornerRadius="23" Background="White" BorderBrush="#d8e5fc" BorderThickness="1">
+    <Border Name="Shell" Margin="8,6,8,10" CornerRadius="18" Background="White" BorderBrush="#dee1e7" BorderThickness="1">
       <Border.Effect><DropShadowEffect Color="#182e60" BlurRadius="11" ShadowDepth="2" Direction="270" Opacity=".19"/></Border.Effect>
       <DockPanel Margin="6,0,4,0">
         <Button Name="Hide" DockPanel.Dock="Right" Width="22" Height="24" Background="Transparent">
@@ -296,9 +296,10 @@ function Update-DiveFace($frame) {
     $state = $frame.state
     $colors = $palette[$state]
     $ink = if ($frame.dark) { $colors[1] } else { $colors[0] }
-    $parts.Shell.Background = if ($frame.dark) { '#192334' } else { '#ffffff' }
-    $parts.Shell.BorderBrush = if ($frame.dark) { '#394a65' } else { '#d7e3f8' }
-    $parts.Label.Foreground = if ($frame.dark) { '#f0f5ff' } else { '#172540' }
+    $parts.Shell.Background = if ($frame.dark) { '#292a2e' } else { '#ffffff' }
+    $parts.Shell.BorderBrush = if ($frame.dark) { '#47484d' } else { '#dee1e7' }
+    $parts.Label.Foreground = if ($frame.dark) { '#f3f4f6' } else { '#21232a' }
+    $parts.End.Background = if ($frame.dark) { '#e84959' } else { '#dc3546' }
     $parts.CloseGlyph.Stroke = if ($frame.dark) { '#a9b8d1' } else { '#68778f' }
     $parts.Label.Text = $frame.label
     $parts.Action.Text = $frame.action

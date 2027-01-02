@@ -11,7 +11,12 @@ import { contextReply } from '../src/tasks/mcp/context.ts'
 import { answerFor } from '../src/tasks/mcp/contract.ts'
 import { agentPrompt } from '../src/agent-prompt.ts'
 
-test('提示词先检查状态，再决定是否选择一个业务工具', () => {
+test('提示词先区分自身能力和电脑任务，仅电脑任务预检且单轮只选一个业务工具', () => {
+  assert.match(agentPrompt, /普通请求先检查自己的能力和本轮工具/)
+  assert.match(agentPrompt, /得到明确要求前不转交/)
+  assert.match(agentPrompt, /提醒内容里的动作不要提前执行/)
+  assert.match(agentPrompt, /涉及电脑任务或查询且有 dsh_context/)
+  assert.match(agentPrompt, /预检后最多选一个业务工具/)
   assert.equal(agentPrompt.indexOf('dsh_context') >= 0, true)
   for (const tool of ['dsh_route', 'dsh_chat', 'dsh_steer', 'dsh_result', 'dsh_status', 'dsh_cancel']) {
     assert.ok(agentPrompt.indexOf(tool) > agentPrompt.indexOf('dsh_context'))

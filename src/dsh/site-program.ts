@@ -76,9 +76,7 @@ async function visit(cua: Cua, request: Target): Promise<Outcome> {
     const mac = caps.platform === 'macos'
     if (
       !mac &&
-      (caps.platform !== 'windows' ||
-        !caps.keyboard.includes('window') ||
-        !caps.methods.includes('pressKey'))
+      (caps.platform !== 'windows' || !caps.keyboard.includes('window') || !caps.methods.includes('pressKey'))
     )
       return 'unsupported'
     if (
@@ -128,8 +126,7 @@ async function visit(cua: Cua, request: Target): Promise<Outcome> {
         stop('changed')
       return now.title
     }
-    const newTab =
-      /^(?:新建标签页|新标签页|新建标签|New Tab|New tab|新しいタブ)(?:\s*\((?:Ctrl|⌘)\+?T\))?$/u
+    const newTab = /^(?:新建标签页|新标签页|新建标签|New Tab|New tab|新しいタブ)(?:\s*\((?:Ctrl|⌘)\+?T\))?$/u
     const omni =
       /^(?:地址和搜索栏|地址栏和搜索栏|地址和搜索框|搜索或输入 Web 地址|地址栏|搜索或键入 Web 地址|Address and search bar|Search or enter web address|Address bar|アドレス検索バー)$/iu
     const button = mac ? 'AXPress' : 'Invoke.Invoke'
@@ -155,6 +152,7 @@ async function visit(cua: Cua, request: Target): Promise<Outcome> {
     // its target as Value, while macOS exposes the separate AXURL attribute.
     const resultPath = {
       baidu: /^https:\/\/www\.baidu\.com\/link\?url=[^&#\s]+/iu,
+      douyin: /^https:\/\/www\.douyin\.com\/(?:video|note)\/\d+(?=[/?#]|$)/iu,
       bilibili: /^https:\/\/www\.bilibili\.com\/video\/(?:BV[a-z0-9]+|av\d+)(?=[/?#]|$)/iu,
       xiaohongshu: /^https:\/\/www\.xiaohongshu\.com\/(?:explore|search_result)\/[a-z0-9]+(?=[/?#]|$)/iu,
     }[request.site]
@@ -429,13 +427,23 @@ async function visit(cua: Cua, request: Target): Promise<Outcome> {
         if (path === '/' || (request.site === 'xiaohongshu' && path === '/explore')) return 'opened'
         stop('changed')
       }
-      if (path !== request.path) stop('changed')
-      const params = (actual[3] ?? '').split('&').filter((p) => p.startsWith(request.key + '='))
-      if (
-        params.length !== 1 ||
-        decodeURIComponent(params[0].slice(request.key!.length + 1).replace(/\+/gu, ' ')) !== request.query
-      )
-        stop('changed')
+      if (request.site === 'douyin') {
+        // Chrome may display the decoded CJK path. Never accept a landing
+        // page, another query, or a matching query string on another path.
+        if (
+          !path.startsWith('/search/') ||
+          decodeURIComponent(path.slice('/search/'.length)) !== request.query
+        )
+          stop('changed')
+      } else {
+        if (path !== request.path) stop('changed')
+        const params = (actual[3] ?? '').split('&').filter((p) => p.startsWith(request.key + '='))
+        if (
+          params.length !== 1 ||
+          decodeURIComponent(params[0].slice(request.key!.length + 1).replace(/\+/gu, ' ')) !== request.query
+        )
+          stop('changed')
+      }
       if (now.queryField && now.related) return 'results'
       result = 'navigated'
     }
@@ -457,7 +465,7 @@ export function siteProgram(request: SiteRequest): string {
     query,
     host: target.hostname,
     path: target.pathname,
-    key: query ? (site === 'baidu' ? 'wd' : 'keyword') : undefined,
+    key: query && site !== 'douyin' ? (site === 'baidu' ? 'wd' : 'keyword') : undefined,
   }
   return 'inspect("XZSITE_"+await (' + visit.toString() + ')(cua,' + JSON.stringify(input) + ')+"_END")'
 }

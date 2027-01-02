@@ -4,6 +4,8 @@
 
 // Locale order follows the client: en, ja, es, fr, de, ru, pt, ko.
 export const desktopLabels = {
+  我: ['Me', '自分', 'Yo', 'Moi', 'Ich', 'Я', 'Eu', '나'],
+  小智: ['Xiaozhi', '小智', 'Xiaozhi', 'Xiaozhi', 'Xiaozhi', 'Сяочжи', 'Xiaozhi', '샤오즈'],
   小智机器人: [
     'Xiaozhi robot',
     '小智ロボット',
@@ -34,15 +36,15 @@ export const desktopLabels = {
     'Ocultar robô da área de trabalho',
     '바탕 화면 로봇 숨기기',
   ],
-  '隐藏后通话仍会继续。可在账户上方挂断。': [
-    'The call continues when you hide the robot. Use the button above your account to hang up.',
-    'ロボットを隠しても通話は続きます。アカウントの上にあるボタンで通話を終了できます。',
-    'La llamada continúa al ocultar el robot. Usa el botón encima de tu cuenta para colgar.',
-    'L’appel continue si vous masquez le robot. Utilisez le bouton au-dessus de votre compte pour raccrocher.',
-    'Der Anruf läuft weiter, wenn du den Roboter ausblendest. Zum Auflegen klicke auf die Schaltfläche über deinem Konto.',
-    'Если скрыть робота, звонок продолжится. Завершить его можно кнопкой над значком аккаунта.',
-    'A chamada continua quando você oculta o robô. Use o botão acima da sua conta para desligar.',
-    '로봇을 숨겨도 통화는 계속됩니다. 계정 위의 버튼을 눌러 통화를 종료할 수 있습니다.',
+  '隐藏后通话仍会继续。可在账号旁挂断。': [
+    'The call continues when you hide the robot. Use the button next to your account to hang up.',
+    'ロボットを隠しても通話は続きます。アカウントの横にあるボタンで通話を終了できます。',
+    'La llamada continúa al ocultar el robot. Usa el botón junto a tu cuenta para colgar.',
+    'L’appel continue si vous masquez le robot. Utilisez le bouton à côté de votre compte pour raccrocher.',
+    'Der Anruf läuft weiter, wenn du den Roboter ausblendest. Zum Auflegen klicke auf die Schaltfläche neben deinem Konto.',
+    'Если скрыть робота, звонок продолжится. Завершить его можно кнопкой рядом со значком аккаунта.',
+    'A chamada continua quando você oculta o robô. Use o botão ao lado da sua conta para desligar.',
+    '로봇을 숨겨도 통화는 계속됩니다. 계정 옆의 버튼을 눌러 통화를 종료할 수 있습니다.',
   ],
   首次使用小智通话: [
     'Your first Xiaozhi call',

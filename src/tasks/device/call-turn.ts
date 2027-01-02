@@ -418,7 +418,7 @@ export class CallTurn {
       partialCommand(this.#text) ||
       previewRequest(this.#text)?.bare ||
       taskControl(this.#text) === 'cancel' ||
-      /^(?:小智[,， ]*)?(?:取消|关闭|停止|终止|结束|关掉|帮我|请|获取|查询|现在)[。！!，, ]*$/u.test(
+      /^(?:小智[,， ]*)?(?:取消|关闭|停止|终止|结束|关掉|帮我|请|获取|查询|读取|现在)[。！!，, ]*$/u.test(
         this.#text,
       )
         ? incompleteMs
@@ -468,6 +468,8 @@ export class CallTurn {
             outcome === 'unavailable' ||
             outcome === 'busy' ||
             outcome === 'clarify' ||
+            outcome === 'searchTerm' ||
+            outcome === 'searchAction' ||
             outcome === 'blocked' ||
             outcome === 'failed' ||
             outcome === 'stopped'

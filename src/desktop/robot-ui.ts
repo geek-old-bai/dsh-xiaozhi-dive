@@ -12,6 +12,7 @@ import { preferencePrefix } from '../settings-storage.ts'
 import { desktopLabels } from './labels.ts'
 import { watchAnchor } from './anchor.ts'
 import { connectRobot } from './bridge.ts'
+import { captionRows, scrollCaption } from './captions.ts'
 import type { DesktopPhone } from './phone.ts'
 import type { Pet } from './protocol.ts'
 import styles from './robot.css'
@@ -66,12 +67,48 @@ export function desktopControls(react: typeof React, options: Options) {
   function Account({ wide = true }: { wide?: boolean }) {
     const { view, floating } = useStateOfCall()
     const [error, fail] = useState(false)
+    const marker = useRef<HTMLSpanElement>(null)
+    const [row, setRow] = useState<HTMLElement | null>(null)
+    useLayoutEffect(() => {
+      // The footer slot sits above Settings. Mount beside the launcher,
+      // never inside its menu button. Keep the slot as a narrow/legacy fallback.
+      const slot = marker.current?.closest('[data-slot="sidebar.footer.action"]')
+      const footer = slot?.parentElement?.parentElement
+      if (!wide || !footer) {
+        setRow(null)
+        return
+      }
+      const sync = () => {
+        const launcher = footer.querySelector(
+          '[data-slot="sidebar.settings"] [data-slot="settings.launcher"]',
+        )
+        setRow(launcher?.parentElement ?? null)
+      }
+      const observer = new MutationObserver(sync)
+      observer.observe(footer, { childList: true, subtree: true })
+      sync()
+      return () => observer.disconnect()
+    }, [wide])
     const name = t(floating ? '隐藏桌面机器人' : '显示桌面机器人')
-    const title = floating && view ? name + ' · ' + t('隐藏后通话仍会继续。可在账户上方挂断。') : name
-    return h(
+    const title = floating && view ? name + ' · ' + t('隐藏后通话仍会继续。可在账号旁挂断。') : name
+    const controls = h(
       'div',
       { 'data-xz-footer': wide ? 'wide' : 'rail' },
       h('style', null, styles),
+      view &&
+        !floating &&
+        button(
+          t('挂断'),
+          hangup,
+          { 'data-xz-end': '', 'data-xz-footer-end': '' },
+          h(
+            'svg',
+            { viewBox: '0 0 24 24', width: 18, height: 18, fill: 'currentColor', 'aria-hidden': true },
+            h('path', {
+              d: 'M2 11Q12 3 22 11Q23 12 22 13L20 16Q19 17 18 16L15 14V11Q12 10 9 11V14L6 16Q5 17 4 16L2 13Q1 12 2 11Z',
+            }),
+          ),
+        ),
       button(
         title,
         () => fail(!prefs.set('floating', !floating)),
@@ -82,32 +119,29 @@ export function desktopControls(react: typeof React, options: Options) {
           'data-xz-visibility': '',
         },
         h(
-          react.Fragment,
-          null,
-          h(
-            'svg',
-            {
-              viewBox: '0 0 20 20',
-              width: 18,
-              height: 18,
-              fill: 'none',
-              stroke: 'currentColor',
-              strokeWidth: 1.55,
-              strokeLinecap: 'round',
-              'aria-hidden': true,
-            },
-            h('path', {
-              d: 'M10 3v3M9 3h2M5 6h10q2 0 2 2v6q0 2-2 2H5q-2 0-2-2V8q0-2 2-2ZM7 10v2m6-2v2M1 10v2m18-2v2',
-            }),
-          ),
-          wide && h('span', null, t('小智机器人')),
-          wide && h('i', { 'aria-hidden': true }),
+          'svg',
+          {
+            viewBox: '0 0 20 20',
+            width: 20,
+            height: 20,
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 1.55,
+            strokeLinecap: 'round',
+            'aria-hidden': true,
+          },
+          h('path', {
+            d: 'M10 3v3M9 3h2M5 6h10q2 0 2 2v6q0 2-2 2H5q-2 0-2-2V8q0-2 2-2ZM7 10v2m6-2v2M1 10v2m18-2v2',
+          }),
         ),
       ),
-      view &&
-        !floating &&
-        button(t('挂断'), hangup, { 'data-xz-end': '', 'data-xz-footer-end': '' }, wide ? t('挂断') : '×'),
       error && h('small', { role: 'alert' }, t('无法保存设置')),
+    )
+    return h(
+      react.Fragment,
+      null,
+      h('span', { ref: marker, hidden: true }),
+      wide && row ? portal(controls, row) : controls,
     )
   }
 
@@ -152,12 +186,19 @@ export function desktopControls(react: typeof React, options: Options) {
     )
   }
 
+  function Caption({ text, expanded }: { text: string; expanded: boolean }) {
+    const ref = useRef<HTMLSpanElement>(null)
+    useLayoutEffect(() => {
+      if (!expanded && ref.current) return scrollCaption(ref.current)
+    }, [expanded])
+    return h('span', { 'data-xz-clip': '' }, h('span', { ref, dir: 'auto' }, text))
+  }
   function Overlay() {
     const { sessionId, view, notice, activation, floating } = useStateOfCall()
     const [permission, ask] = useState(false)
     const [native, setNative] = useState(false)
     const [details, expand] = useState(false)
-    const hasChoice = !!view?.offer || !!view?.preview
+    const hasChoice = !!view?.preview
     const [anchor, place] = useState({ anchorX: 0.5, anchorY: 0.07, dark: false })
     const bridge = useRef<ReturnType<typeof connectRobot>>(undefined)
     useLayoutEffect(() => {
@@ -167,8 +208,10 @@ export function desktopControls(react: typeof React, options: Options) {
       }
     }, [])
     useLayoutEffect(() => {
+      // A manual handoff is always available in details. It must not
+      // interrupt live captions by expanding on every ordinary chat turn.
       expand(hasChoice)
-    }, [sessionId, hasChoice])
+    }, [sessionId, hasChoice, !!view])
     useLayoutEffect(() => (floating ? watchAnchor(sessionId, place) : undefined), [sessionId, floating])
     useLayoutEffect(() => {
       setNative(false)
@@ -216,15 +259,16 @@ export function desktopControls(react: typeof React, options: Options) {
         bridge.current?.paint({ ...anchor, active: !!view, enabled, label, action, hangup: end, state })
     }, [floating, anchor, !!view, enabled, label, action, end, state])
     const more = !!view && details
+    const rows = captionRows(view)
     const showPanel = !!(
       notice ||
       more ||
       hasChoice ||
+      view?.offer ||
       view?.cancelTask ||
       view?.task ||
       view?.excerpt ||
-      view?.me ||
-      view?.reply ||
+      rows.length ||
       view?.hint
     )
     const toggle = t(more ? '关闭详情' : '查看通话')
@@ -251,7 +295,10 @@ export function desktopControls(react: typeof React, options: Options) {
             {
               'data-xz-desktop-pet': state,
               'data-native': native,
-              style: { left: anchor.anchorX * 100 + '%', top: anchor.anchorY * 100 + '%' },
+              style: {
+                left: 'clamp(min(180px, 50vw), ' + anchor.anchorX * 100 + '%, max(50vw, 100vw - 180px))',
+                top: anchor.anchorY * 100 + '%',
+              },
             },
             !native &&
               h(
@@ -269,12 +316,7 @@ export function desktopControls(react: typeof React, options: Options) {
                   ),
                 ),
                 view && button(end, hangup, { 'data-xz-hangup': '', 'data-xz-end': '' }),
-                button(
-                  t('隐藏桌面机器人'),
-                  () => prefs.set('floating', false),
-                  { 'data-xz-hide': '' },
-                  '×',
-                ),
+                button(t('隐藏桌面机器人'), () => prefs.set('floating', false), { 'data-xz-hide': '' }, '×'),
               ),
             showPanel &&
               !permission &&
@@ -287,21 +329,54 @@ export function desktopControls(react: typeof React, options: Options) {
                   button(
                     toggle,
                     () => expand(!more),
-                    { 'aria-expanded': more, 'data-xz-detail': '' },
-                    (view.task
-                      ? t(view.task)
-                      : view.me || view.reply || (view.hint ? t(view.hint) : toggle)) +
-                      (more ? '  ▴' : '  ▾'),
+                    {
+                      'aria-expanded': more,
+                      'data-xz-detail': '',
+                      'data-captions': rows.length > 0,
+                      'aria-label': [toggle, ...rows.map((row) => t(row.speaker) + ' ' + row.text)].join(
+                        '。',
+                      ),
+                    },
+                    h(
+                      react.Fragment,
+                      null,
+                      rows.length
+                        ? h(
+                            'span',
+                            { 'data-xz-lines': '' },
+                            ...rows.map(({ speaker, text }) =>
+                              h(
+                                'span',
+                                { key: speaker, 'data-xz-row': speaker },
+                                h('span', { 'data-xz-speaker': '' }, t(speaker)),
+                                h(Caption, { text, expanded: more }),
+                              ),
+                            ),
+                          )
+                        : h('span', { 'data-xz-note': '' }, t(view.task || view.hint || toggle)),
+                      h(
+                        'svg',
+                        { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
+                        h('path', {
+                          d: 'M4 6l4 4 4-4',
+                          stroke: 'currentColor',
+                          strokeWidth: 1.6,
+                          strokeLinecap: 'round',
+                          strokeLinejoin: 'round',
+                        }),
+                      ),
+                    ),
                   ),
                 view &&
                   more &&
                   h(
                     'div',
                     null,
-                    view.me && h('p', null, view.me),
+                    rows.length > 0 && view.task && h('p', null, t(view.task)),
                     view.tool && h('small', null, view.tool),
-                    view.reply && h('p', null, view.reply),
-                    view.excerpt && h('p', null, view.excerpt.text),
+                    view.excerpt &&
+                      !rows.some((row) => row.speaker === 'DSH') &&
+                      h('p', null, view.excerpt.text),
                     tools,
                   ),
               ),

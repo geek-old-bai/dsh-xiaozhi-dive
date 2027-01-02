@@ -5,6 +5,7 @@
 import { clientCaption } from '../shared-panel.ts'
 import { customReports, reportsOf } from '../task-reports.ts'
 import { callControl } from '../tasks/dsh/speech.ts'
+import { recallQuery } from '../tasks/dsh/recall.ts'
 import { localDrawingCheck } from '../tasks/device/local-drawing-check.ts'
 import type { CallReason } from '#core/call-history.ts'
 import type { CallPhase, OfficialCall } from '../tasks/device/live-call.ts'
@@ -27,6 +28,7 @@ export type CallView = {
   robot: RobotPose
   state: string
   me: string
+  localReply?: string
   tool?: string
   reply: string
   task: string
@@ -78,10 +80,21 @@ export function officialControl(
   let queried: Outcome | undefined
   let statusOnly = false
   let shared = false
+  // Per microphone turn. A successful tool reply or a caption does not
+  // mean that Xiaozhi actually spoke. Replacing an excerpt is not a new turn.
+  let voiced = false
   let attempted = false
   let reading: AbortController | undefined
   let speechTurn = 0
+  let fallbackTimer: ReturnType<typeof setTimeout> | undefined
+  let fallbackEpoch = 0
+  function stopFallback() {
+    fallbackEpoch++
+    clearTimeout(fallbackTimer)
+    fallbackTimer = undefined
+  }
   function clearAnswer() {
+    stopFallback()
     automaticAnswer = undefined
     preview = undefined
     answer = undefined
@@ -91,14 +104,47 @@ export function officialControl(
     reading?.abort()
     reading = undefined
   }
-  async function play(excerpt: Excerpt) {
-    if (!lease || !visible() || excerpt !== answer || phase !== 'ready') return
+  function canReadNow() {
+    return (
+      phase === 'ready' &&
+      !!call?.holdForReading &&
+      audio?.wake !== 'checking' &&
+      audio?.wakeReply !== 'playing' &&
+      audio?.wakeReply !== 'waiting'
+    )
+  }
+  // A VAD onset may temporarily hold the speaker until the voiceprint check
+  // finishes. A rejected voice does not begin a new turn or emit another ready.
+  function scheduleFallback(excerpt: Excerpt, valid?: () => Promise<boolean>) {
+    stopFallback()
+    const epoch = fallbackEpoch
+    const current = () =>
+      epoch === fallbackEpoch && excerpt === answer && !!lease && visible() &&
+      !reading && !announcing && (valid ? excerpt === automaticAnswer : !voiced)
+    let retries = 0
+    const attempt = async () => {
+      if (!current()) return
+      if (valid && (!(await valid().catch(() => false)) || !current())) return
+      const release = canReadNow() && call?.holdForReading?.()
+      if (!release) {
+        if (retries++ < 15) fallbackTimer = setTimeout(() => void attempt(), 120)
+        return
+      }
+      if (!valid) voiced = true
+      await play(excerpt, release)
+    }
+    void Promise.resolve().then(attempt)
+  }
+  async function play(excerpt: Excerpt, acquired?: () => Promise<void>) {
+    if (!acquired && (!lease || !visible() || excerpt !== answer || !canReadNow())) return
     if (reading) {
       reading.abort()
       return
     }
-    const release = call?.holdForReading?.()
+    const release = acquired ?? call?.holdForReading?.()
     if (!release) return
+    stopFallback()
+    attempted = true
     const controller = (reading = new AbortController())
     const narrator = new Narrator(
       () => {
@@ -133,13 +179,10 @@ export function officialControl(
     const stop = lease.cancelTask
     device?.taskRunning?.(!!stop)
     const excerpt = answer
-    const canRead = phase === 'ready' && !!device?.holdForReading
+    const canRead = canReadNow() && !announcing
     if (excerpt && canRead && !attempted) {
       attempted = true
-      if (!shared)
-        void Promise.resolve().then(() => {
-          if (answer === excerpt && !shared && !reading) void play(excerpt)
-        })
+      if (!voiced) scheduleFallback(excerpt)
     }
     const current = !reading && phase === 'ready' && audio?.active ? audio : undefined
     const paused = (current as (Monitor & { inputPaused?: boolean }) | undefined)?.inputPaused === true
@@ -221,7 +264,8 @@ export function officialControl(
             }
           : undefined,
       me: offer?.text ?? me,
-      reply: caption.body.slice(-240),
+      localReply: statusOnly ? answer?.text : undefined,
+      reply: caption.body,
       tool: caption.label,
       task,
       offer,
@@ -237,6 +281,7 @@ export function officialControl(
     feed?.close()
     feed = undefined
     announcing = false
+    voiced = false
     clearAnswer()
     const device = call
     call = undefined
@@ -408,7 +453,7 @@ export function officialControl(
           } else if (result === 'voiced') task = '小智已播报本次进展。'
           else {
             task = shared ? '摘要已送达，小智未出声。' : '小智没有读取回执，摘要仅在本机显示。'
-            if ((await valid()) && phase === 'ready' && answer === current && !reading) void play(current)
+            if (answer === current && !reading) scheduleFallback(current, valid)
           }
         } finally {
           if (lease === link) {
@@ -452,6 +497,7 @@ export function officialControl(
       speechTurn++
       feed?.close()
       clearAnswer()
+      voiced = false
       announcing = false
       link = lease = attach(services, id, true)
       old.dispose()
@@ -518,10 +564,19 @@ export function officialControl(
         context: () =>
           lease === link && speakingTo === link && connected && visible() ? link.turnContext() : undefined,
         waitForDecision: true,
-        interrupted: () => {
+        interrupted: (timedOut) => {
+          stopFallback()
           speakingTo = undefined
           speechTurn++
+          // Drop the tool lease, but keep an already filtered answer when
+          // only the device timed out. User interruptions must stay silent.
+          const pending = timedOut && !voiced && !preview && !announcing ? answer : undefined
+          const delivered = shared
           link.abandonResult()
+          if (pending) {
+            answer = pending
+            shared = delivered
+          } else attempted = true
         },
         reportNotice: (text) => {
           if (lease === link) {
@@ -531,7 +586,8 @@ export function officialControl(
         },
         recovered() {
           if (lease !== link) return
-          clearAnswer()
+          // A timed-out silent device can still have a verified local answer.
+          if (!answer || voiced) clearAnswer()
           reply = ''
           task =
             audio?.wake === 'off'
@@ -544,7 +600,14 @@ export function officialControl(
         resultQuery: (raw) => link.resultQuery(raw),
         state(next) {
           phase = next
+          if (next !== 'ready') reading?.abort()
           update()
+        },
+        audible() {
+          if (lease !== link) return
+          stopFallback()
+          voiced = true
+          reading?.abort()
         },
         unverified() {
           if (lease !== link || !queried) return
@@ -566,15 +629,17 @@ export function officialControl(
         },
         begin(fragment?: string) {
           speechTurn++
+          voiced = false
           speakingTo = sessionId ? link : undefined
           announcing = false
           clearAnswer()
           speakingTo?.begin(fragment)
           greeted = false
           me = reply = task = ''
+          update()
         },
         caption(who, text) {
-          if (who === 'child') me = text.slice(0, 240)
+          if (who === 'child') me = text.slice(0, 480)
           else {
             reply = joinCaption(reply, text).slice(0, 4096)
           }
@@ -603,7 +668,10 @@ export function officialControl(
           const result = await target.official(text)
           if (lease === target && activeTurn === speechTurn) {
             queried = result
-            if (result && callControl(text).kind === 'cancel' && !answer && task) {
+            if (result && !answer && (target.statusQuery(text) || target.resultQuery(text) || recallQuery(text))) {
+              statusOnly = true
+              answer = { text: resultNote(result), history: false }
+            } else if (result && callControl(text).kind === 'cancel' && !answer && task) {
               statusOnly = true
               answer = { text: task, history: false }
             }
@@ -613,7 +681,7 @@ export function officialControl(
           return result
         },
         ...drawingCheck,
-        retry({ text, speak }) {
+        retry({ text }) {
           if (
             lease !== link ||
             phase !== 'ready' ||
@@ -621,18 +689,14 @@ export function officialControl(
             announcing ||
             !visible() ||
             preview ||
+            answer ||
+            task ||
             link.offer
           )
             return
-          greeted = false
-          if (!answer || statusOnly) {
-            clearAnswer()
-            task = text
-            if (speak) {
-              statusOnly = true
-              answer = { text, history: false }
-            }
-          } else task = text
+          // A rejected voice can be a bystander. Never start narration or
+          // replace a task receipt in response to an unverified utterance.
+          task = text
           update()
         },
         deniedClaim() {

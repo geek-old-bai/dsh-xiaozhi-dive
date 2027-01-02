@@ -10,6 +10,10 @@ https://github.com/geek-old-bai/dsh-xiaozhi-dive -->
 
 [独立类型声明](../types/api.d.ts)通过 `@geek-old-bai/dsh-xiaozhi-dive/api` 导出。只使用 `import type`。如果插件项目没有安装 Dive 的类型，可在自己的 TypeScript 配置中将该路径映射到同级源码的 `types/api.d.ts`。运行时由 DSH 提供服务，无需把 Git 地址写进插件的生产依赖。
 
+## 检查内置客户端
+
+开发构建使用同级客户端源码。正式构建先校验固定版本和工作区，再对客户端的临时副本应用集成改动。独立客户端与内置副本分别执行类型检查。分别执行 `pnpm run dev && pnpm test` 和 `pnpm run build && pnpm run test:release`，确认单装 Dive 和复用独立客户端时行为一致。
+
 ## 在助手侧栏添加快捷草稿
 
 前端插件须在自身 `package.json` 中声明 `dsh.client`，并提供 `./client` 入口。下例使用启动时加载的 Web 模块。将包名与入口替换为自己的值。

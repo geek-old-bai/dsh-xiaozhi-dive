@@ -16,6 +16,7 @@ export function spokenTask(text: string): Action | undefined {
     .trim()
   if (!clean || /[\p{Cc}\p{Cf}]/u.test(clean)) return
   const control = taskControl(text)
+  if (control === 'result') return { name: 'dsh_result', value: '' }
   if (control) return { name: control === 'cancel' ? 'dsh_cancel' : 'dsh_status', value: '' }
   if (isHandoffQuestion(text)) return
   const subject = assistantName

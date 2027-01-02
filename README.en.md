@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.14</code> · TypeScript · <a href="LICENSE">MIT</a>
+  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.15</code> · TypeScript · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 XiaozhiDive is an independent DSH plugin by [geek-old-bai](https://github.com/geek-old-bai). It includes a Xiaozhi client and **DSH Assistant** so you can adjust tasks during a call.
 
-> **Where do I start?** Open a DSH conversation and select **Call Xiaozhi** on the robot at the top. The **Xiaozhi robot** switch just above your account controls visibility only. The robot is visible by default. To target a specific conversation, open **XiaozhiDive → DSH Assistant** in the sidebar. Use one call at a time.
+> **Where do I start?** Open a DSH conversation and select **Call Xiaozhi** on the robot at the top. The **Xiaozhi robot** icon next to your account controls visibility only. The robot is visible by default. To target a specific conversation, open **XiaozhiDive → DSH Assistant** in the sidebar. Use one call at a time.
 
 The built-in [Xiaozhi client](https://github.com/geek-old-bai/dsh-xiaozhi-client) handles device pairing, OTA, wake words and audio. XiaozhiDive follows the DSH theme and shows which requests the selected conversation accepted.
 
@@ -28,7 +28,7 @@ The built-in [Xiaozhi client](https://github.com/geek-old-bai/dsh-xiaozhi-client
 
 ## Install
 
-**XiaozhiDive 0.1.14 works on its own.** Install it from Git or build from source. The plugin has no npm release.
+**XiaozhiDive 0.1.15 works on its own.** Install it from Git or build from source. The plugin has no npm release.
 
 ### Build the local copy
 
@@ -67,10 +67,10 @@ dsh plugin --profile web add "git+https://github.com/geek-old-bai/dsh-xiaozhi-di
 
 ### Optional standalone client
 
-If you already use Xiaozhi client 0.6.11, leave it enabled in the same DSH profile. Dive uses its sidebar and MCP registry. To test this setup, you can install the pinned client separately.
+If you already use Xiaozhi client 0.6.12, leave it enabled in the same DSH profile. Dive uses its sidebar and MCP registry. To test this setup, you can install the pinned client separately.
 
 ```text
-https://github.com/geek-old-bai/dsh-xiaozhi-client.git#e1a59c26621db3abfaeff708fa2bd782cce442ee
+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#195c2c2c3c576029c5682ea8d2c43667d658dbff
 ```
 
 Disabling or removing the standalone client restores the built-in service. Switching between clients ends the current call. Reconnect after the switch.
@@ -83,11 +83,11 @@ Disabling or removing the standalone client restores the built-in service. Switc
 
 1. The first time you select **Call Xiaozhi**, the guide explains device pairing, microphone access and computer control. If needed, choose **Device** to activate first. Select **Connect now** and allow microphone access when prompted. DSH asks for app permissions as needed for each task.
 2. Select **Wake up** or say “你好小智” when prompted. Select **Interrupt** to speak over a reply. If you switch from chat A to B during the call, new instructions go to B and work already submitted in A continues.
-3. Select **×** to hide the robot and keep talking. Use the red **Hang up** button to turn off the mic. When the robot is hidden, you can still hang up just above your account.
+3. Select **×** to hide the robot and keep talking. Use the red **Hang up** button to turn off the mic. When the robot is hidden, you can still hang up next to your account.
 
 **Desktop window.** The draggable robot stays on top when you switch apps. Windows uses the built-in Windows PowerShell and WPF. On Mac, it requires the Xcode Command Line Tools with Swift. If the native window is unavailable, the robot appears at the top of the DSH window.
 
-**Background calls** are on by default with the built-in Xiaozhi client 0.6.11. The mic stays active during a call when you switch apps or macOS Spaces, or minimize DSH. If a standalone client is enabled, Dive uses it first. Update both plugins together. Standalone clients 0.6.8 and 0.6.9 support foreground Dive calls only. On Windows or Mac desktop, open **Voice settings → Mic & echo → Microphone processing** in the Xiaozhi client. Enable **Keep calls active when switching or minimizing windows** and save. Changes apply the next time the mic starts. Locking the screen, putting the computer to sleep or hanging up turns off the mic. Input pauses if the client cannot verify desktop status.
+**Background calls** are on by default with the built-in Xiaozhi client 0.6.12. The mic stays active during a call when you switch apps or macOS Spaces, or minimize DSH. If a standalone client is enabled, Dive uses it first. Update both plugins together. Standalone clients 0.6.8 and 0.6.9 support foreground Dive calls only. On Windows or Mac desktop, open **Voice settings → Mic & echo → Microphone processing** in the Xiaozhi client. Enable **Keep calls active when switching or minimizing windows** and save. Changes apply the next time the mic starts. Locking the screen, putting the computer to sleep or hanging up turns off the mic. Input pauses if the client cannot verify desktop status.
 
 On macOS, a misread desktop status could leave the mic paused. Audio input now resumes automatically once the desktop check succeeds.
 
@@ -125,7 +125,7 @@ Under **DSH Settings → XiaozhiDive**, the robot is visible by default and the 
 | --- | --- |
 | Show Xiaozhi in the sidebar | Hides the icon and keeps the open panel, draft and call. Reopen it from **Settings → Xiaozhi client**. |
 | Show the Xiaozhi call button in the message box | Hides the shortcut and keeps the current desktop call connected. |
-| Show the floating robot | Mirrors the switch above your account. The call continues and you can still hang up there. |
+| Show the floating robot | Mirrors the robot icon next to your account. The call continues and you can still hang up there. |
 | Use client task reports | Stops automatic readouts and clears queued announcements. You can still ask about the linked task. Re-enable for your next call. |
 | Prefer quick desktop actions | The DSH model plans desktop actions as usual. App permissions stay the same. |
 
@@ -184,7 +184,7 @@ If SenseVoice is ready in Auto or SenseVoice mode, Dive can check a truncated dr
 
 ## Development
 
-Place the [Xiaozhi client 0.6.11 source](https://github.com/geek-old-bai/dsh-xiaozhi-client) in the sibling folder `../dsh-xiaozhi-client`. Run these commands from the XiaozhiDive root.
+Place the [Xiaozhi client 0.6.12 source](https://github.com/geek-old-bai/dsh-xiaozhi-client) in the sibling folder `../dsh-xiaozhi-client`. Run these commands from the XiaozhiDive root.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts

@@ -6,7 +6,7 @@ import { browserPrefix, requestBody, type DesktopIntent } from './desktop-intent
 import { desktopRequest } from './desktop-request.ts'
 
 export type SiteRequest = {
-  site: 'baidu' | 'bilibili' | 'xiaohongshu'
+  site: 'baidu' | 'bilibili' | 'xiaohongshu' | 'douyin'
   url: string
   query?: string
   browser: 'Chrome' | 'Edge' | 'auto'
@@ -14,6 +14,7 @@ export type SiteRequest = {
 
 const sites = {
   baidu: ['https://www.baidu.com/', 'https://www.baidu.com/s?wd='],
+  douyin: ['https://www.douyin.com/', 'https://www.douyin.com/search/'],
   bilibili: ['https://www.bilibili.com/', 'https://search.bilibili.com/all?keyword='],
   xiaohongshu: ['https://www.xiaohongshu.com/', 'https://www.xiaohongshu.com/search_result?keyword='],
 } as const
@@ -48,7 +49,9 @@ export function siteRequest(intent: DesktopIntent, text: string): SiteRequest | 
       ? 'xiaohongshu'
       : /^(?:哔哩哔哩|B站|bilibili)$/iu.test(name)
         ? 'bilibili'
-        : undefined
+        : /^(?:抖音|douyin)$/iu.test(name)
+          ? 'douyin'
+          : undefined
   if (!site) return
   const body = requestBody(text)
   const via = browserPrefix.exec(body)?.[1]

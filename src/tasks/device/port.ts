@@ -102,7 +102,7 @@ export class DevicePort {
     })
   }
   get canReport() {
-    return this.supportsReport && !this.closed && !this.#active && !this.#report
+    return this.supportsReport && !this.closed && !this.#active && !this.#report && !this.#raw.waking
   }
   detect(...args: Parameters<Port['detect']>) {
     return this.#raw.detect(...args)

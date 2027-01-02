@@ -7,6 +7,7 @@ import test, { type TestContext } from 'node:test'
 import { DevicePort as BasePort } from '#core/device/port.ts'
 import { taskReports } from '#core/reports/client.ts'
 import { LocalReadout } from '#core/reports/readout.ts'
+import { Narrator } from '../src/audio/narrator.ts'
 import { officialControl, type CallView } from '../src/dsh/official-control.ts'
 import type { EventEntry, SessionApi } from '../src/dsh/api.ts'
 import { ProgressFeed } from '../src/dsh/progress.ts'
@@ -126,7 +127,7 @@ test('client reporting can be muted during a connected call without disconnectin
       life.signal,
     )
   assert.throws(() => create('0.6.7'))
-  assert.throws(() => create('0.6.12'))
+  assert.throws(() => create('0.6.13'))
   const connect = async (version: string) => {
     const port = create(version).createPort(() => {})
     t.after(() => port.disconnect())
@@ -150,8 +151,12 @@ test('client reporting can be muted during a connected call without disconnectin
   const previous = await connect('0.6.10')
   assert.ok(previous.clientReports)
   await previous.disconnect()
-  assert.ok((await connect('0.6.11')).clientReports)
-  assert.deepEqual(connects, [true, false, true, true])
+  for (const version of ['0.6.11', '0.6.12']) {
+    const current = await connect(version)
+    assert.ok(current.clientReports)
+    await current.disconnect()
+  }
+  assert.deepEqual(connects, [true, false, true, true, true])
 })
 
 test('muting the injected service cancels queued local readouts across plugin bundles', async (t) => {
@@ -214,6 +219,11 @@ test('a live composer shows progress, mutes custom prompts and still answers dir
   replace(t, 'document', { hidden: false })
   const sessionId = 'bear'
   let events!: CallEvents
+  let observe!: (state: { active: boolean; wake: string; wakeReply: string }) => void
+  const readings: string[] = []
+  t.mock.method(Narrator.prototype, 'speak', async ({ text }: { text: string }) => {
+    readings.push(text)
+  })
   let view: CallView | undefined
   const entries: EventEntry[] = []
   let emit = () => {}
@@ -250,11 +260,16 @@ test('a live composer shows progress, mutes custom prompts and still answers dir
   } as unknown as SessionApi
   const client = {
     taskReports,
-    observe() {},
+    observe(fn: typeof observe) {
+      observe = fn
+    },
     speech: async () => ({}),
     callCurrent(api: CallEvents) {
       events = api
-      return { reports: true, canReport: true, start: () => api.state('ready'), close() {} }
+      return {
+        reports: true, canReport: true, start: () => api.state('ready'), close() {},
+        holdForReading: () => async () => {},
+      }
     },
   } as unknown as Parameters<typeof officialControl>[0]
   const offer = t.mock.method(ProgressFeed.prototype, 'offer')
@@ -288,6 +303,7 @@ test('a live composer shows progress, mutes custom prompts and still answers dir
   assert.equal(offer.mock.callCount(), 1)
   assert.ok(control.active)
   events.begin()
+  events.state('waiting')
   const question = '进度如何'
   const result = await events.report(
     { name: 'dsh_status', value: '' },
@@ -296,4 +312,22 @@ test('a live composer shows progress, mutes custom prompts and still answers dir
   )
   assert.ok(typeof result === 'object')
   assert.match(result.summary, /围巾/)
+  events.shared?.(true)
+  events.audible?.()
+  events.state('ready')
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.equal(readings.length, 0)
+
+  events.begin()
+  events.state('waiting')
+  await events.heard(question)
+  events.shared?.(true)
+  observe({ active: true, wake: 'open', wakeReply: 'playing' })
+  events.state('ready')
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.equal(readings.length, 0)
+  observe({ active: true, wake: 'open', wakeReply: 'voiced' })
+  events.state('ready')
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.deepEqual(readings, [result.summary])
 })

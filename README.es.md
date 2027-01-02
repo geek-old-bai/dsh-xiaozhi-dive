@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.14</code> · TypeScript · <a href="LICENSE">MIT</a>
+  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.15</code> · TypeScript · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 XiaozhiDive es un complemento independiente de DSH creado por [geek-old-bai](https://github.com/geek-old-bai). Incluye el cliente Xiaozhi y el **Asistente DSH** para que puedas ajustar las tareas durante una llamada.
 
-> **¿Por dónde empiezo?** Abre una conversación en DSH y pulsa **Llamar a Xiaozhi** en el robot de la parte superior. El interruptor **Robot de Xiaozhi** situado justo encima de tu cuenta solo controla su visibilidad. El robot aparece de forma predeterminada. Para elegir otra conversación, abre **XiaozhiDive → Asistente DSH** en la barra lateral. Usa una sola llamada a la vez.
+> **¿Por dónde empiezo?** Abre una conversación en DSH y pulsa **Llamar a Xiaozhi** en el robot de la parte superior. El icono **Robot de Xiaozhi** junto a tu cuenta solo controla su visibilidad. El robot aparece de forma predeterminada. Para elegir otra conversación, abre **XiaozhiDive → Asistente DSH** en la barra lateral. Usa una sola llamada a la vez.
 
 El [cliente Xiaozhi](https://github.com/geek-old-bai/dsh-xiaozhi-client) integrado se ocupa de la vinculación del dispositivo, la conexión OTA, las palabras de activación y el audio. XiaozhiDive sigue el tema de DSH y muestra qué solicitudes ha aceptado la conversación elegida.
 
@@ -28,7 +28,7 @@ El [cliente Xiaozhi](https://github.com/geek-old-bai/dsh-xiaozhi-client) integra
 
 ## Instalación
 
-**XiaozhiDive 0.1.14 funciona por sí solo.** Puedes instalarlo desde Git o compilarlo desde el código fuente. Aún no está disponible en npm.
+**XiaozhiDive 0.1.15 funciona por sí solo.** Puedes instalarlo desde Git o compilarlo desde el código fuente. Aún no está disponible en npm.
 
 ### Compilar la copia local
 
@@ -67,10 +67,10 @@ dsh plugin --profile web add "git+https://github.com/geek-old-bai/dsh-xiaozhi-di
 
 ### Cliente independiente opcional
 
-Si ya usas el cliente Xiaozhi 0.6.11, déjalo habilitado en el mismo perfil de DSH. Dive comparte su barra lateral y el registro de herramientas MCP. Para probar esta configuración, puedes instalar por separado la revisión del cliente indicada aquí.
+Si ya usas el cliente Xiaozhi 0.6.12, déjalo habilitado en el mismo perfil de DSH. Dive comparte su barra lateral y el registro de herramientas MCP. Para probar esta configuración, puedes instalar por separado la revisión del cliente indicada aquí.
 
 ```text
-https://github.com/geek-old-bai/dsh-xiaozhi-client.git#e1a59c26621db3abfaeff708fa2bd782cce442ee
+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#195c2c2c3c576029c5682ea8d2c43667d658dbff
 ```
 
 Al deshabilitar o desinstalar el cliente independiente, Dive vuelve al servicio integrado. El cambio de cliente termina la llamada en curso. Vuelve a conectarte después del cambio.
@@ -83,11 +83,11 @@ Al deshabilitar o desinstalar el cliente independiente, Dive vuelve al servicio 
 
 1. Al pulsar **Llamar a Xiaozhi** por primera vez, una guía explica la vinculación, el acceso al micrófono y el control del equipo. Si aún no has activado el dispositivo, pulsa **Dispositivo** para vincularlo. Elige **Continuar y conectar** y permite el acceso al micrófono cuando se te solicite. DSH pedirá permiso para controlar aplicaciones cuando la tarea lo requiera.
 2. Pulsa **Activar** o di «你好小智» cuando el robot espere la palabra de activación. Pulsa **Interrumpir** para hablar durante una respuesta. Si cambias del chat A al B, la llamada continúa y las nuevas instrucciones van al B. Las tareas enviadas al A siguen en curso.
-3. Pulsa **×** para ocultar el robot sin terminar la llamada. Para apagar el micrófono, pulsa el botón rojo **Colgar**. Con el robot oculto, puedes colgar justo encima de tu cuenta.
+3. Pulsa **×** para ocultar el robot sin terminar la llamada. Para apagar el micrófono, pulsa el botón rojo **Colgar**. Con el robot oculto, puedes colgar junto a tu cuenta.
 
 **Ventana de escritorio.** Puedes arrastrar el robot y mantenerlo visible al cambiar de aplicación. Windows usa Windows PowerShell y WPF, incluidos en el sistema. En Mac se necesitan las herramientas de línea de comandos de Xcode con Swift. Si la ventana nativa no está disponible, el robot aparece en la parte superior de DSH.
 
-**Audio en segundo plano.** Con el cliente integrado 0.6.11, el micrófono sigue activo por defecto durante una llamada al cambiar de aplicación o de espacio en macOS o al minimizar DSH. Si el cliente independiente está activo, Dive le da prioridad. Actualiza ambos complementos a la vez. Los clientes 0.6.8 y 0.6.9 solo admiten llamadas de Dive en primer plano. En Windows o Mac, abre **Ajustes de voz → Micrófono y eco → Micrófono** en el cliente Xiaozhi. Activa **Mantener la llamada al cambiar o minimizar ventanas** y guarda los cambios. Se aplican la próxima vez que actives el micrófono. Al bloquear la pantalla, suspender el equipo o colgar, el micrófono se apaga. Si no se puede verificar el estado del escritorio, se pausa la entrada de audio.
+**Audio en segundo plano.** Con el cliente integrado 0.6.12, el micrófono sigue activo por defecto durante una llamada al cambiar de aplicación o de espacio en macOS o al minimizar DSH. Si el cliente independiente está activo, Dive le da prioridad. Actualiza ambos complementos a la vez. Los clientes 0.6.8 y 0.6.9 solo admiten llamadas de Dive en primer plano. En Windows o Mac, abre **Ajustes de voz → Micrófono y eco → Micrófono** en el cliente Xiaozhi. Activa **Mantener la llamada al cambiar o minimizar ventanas** y guarda los cambios. Se aplican la próxima vez que actives el micrófono. Al bloquear la pantalla, suspender el equipo o colgar, el micrófono se apaga. Si no se puede verificar el estado del escritorio, se pausa la entrada de audio.
 
 En macOS, un error al interpretar el estado del escritorio podía dejar el micrófono en pausa. La captura se reanuda automáticamente al verificar el escritorio.
 
@@ -125,7 +125,7 @@ En **Ajustes de DSH → XiaozhiDive**, el robot aparece de forma predeterminada 
 | --- | --- |
 | Mostrar Xiaozhi en la barra lateral | Oculta el icono y conserva el panel abierto, el borrador y la llamada. Puedes abrir el panel desde **Ajustes → Cliente Xiaozhi**. |
 | Mostrar el botón de llamada de Xiaozhi en el cuadro de mensaje | Oculta el acceso y mantiene la llamada de escritorio en curso. |
-| Mostrar el robot flotante | Se sincroniza con el interruptor situado encima de tu cuenta. La llamada continúa y puedes colgar allí. |
+| Mostrar el robot flotante | Se sincroniza con el icono del robot junto a tu cuenta. La llamada continúa y puedes colgar allí. |
 | Usar los informes de tareas del cliente | Detiene la lectura automática y vacía la cola de avisos. Puedes seguir preguntando por el progreso de la tarea vinculada. Al reactivarlo se aplicará a la próxima llamada. |
 | Preferir acciones rápidas en el equipo | El modelo de DSH planifica las acciones como de costumbre. Los permisos de las aplicaciones se mantienen. |
 
@@ -184,7 +184,7 @@ Si SenseVoice está disponible en modo automático o SenseVoice, Dive puede comp
 
 ## Desarrollo
 
-Coloca el [código fuente del cliente Xiaozhi 0.6.11](https://github.com/geek-old-bai/dsh-xiaozhi-client) en la carpeta contigua `../dsh-xiaozhi-client`. Ejecuta estos comandos desde la raíz de XiaozhiDive.
+Coloca el [código fuente del cliente Xiaozhi 0.6.12](https://github.com/geek-old-bai/dsh-xiaozhi-client) en la carpeta contigua `../dsh-xiaozhi-client`. Ejecuta estos comandos desde la raíz de XiaozhiDive.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts

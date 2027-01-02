@@ -27,9 +27,15 @@ const stopRequest = new RegExp(
   'u',
 )
 const read =
-  /^(?:请问|帮我|给我|获取一下|获取|查询一下|查询|查一下|查查|查|查看一下|查看|看一下|看看|告诉我|说一下|说说|汇报一下|汇报|播报|报告|问一下|了解一下|我想知道|一下|下)/u
+  /^(?:请问|帮我|给我|获取|读取|朗读|读出|读|念出|念|查询|查看|查查|查|看一下|看看|告诉我|说一下|说说|汇报|播报|报告|问一下|了解一下|我想知道)(?:一下|下)?/u
+const readEnding = /(?:读给我听|念给我听|读出来|念出来|读一下|念一下|播报一下)(?:吧|好吗|可以吗)?$/u
 const status =
   /^(?:是|处于|到了|在)?(?:什么|啥|怎样的|哪个)?(?:状态|进度|情况|阶段|进展)(?:是|到|有)?(?:什么|啥|如何|怎样|怎么样|多少|哪里|哪了|哪一步|怎么样了|什么样了)?(?:了|呢|啊|吗|吧|呀|啦|谢谢){0,2}$/u
+// A progress receipt already includes the verified excerpt when available.
+// ASR may render the list separator as a comma, “、”, or no punctuation.
+const statusAndSummary =
+  /^(?:(?:状态|进度|进展)(?:以及|还有|和|及|与|跟)?(?:任务|结果|进展|进度)?摘要|摘要(?:和|及|与|跟)?(?:状态|进度|进展))(?:是什么|呢|吧|谢谢)?$/u
+const summary = /^(?:最新的?|结果)?摘要(?:是什么|呢|吧|谢谢)?$/u
 const running =
   /^(?:还在(?:运行|执行|做|处理|跑)|(?:做到|进行到|执行到|到)(?:哪|哪儿|哪里|哪一步|什么阶段)|(?:完成|做完|结束|处理完|跑完|停下|停止|取消)(?:了没|没有|了吗|了没有)|怎么样)(?:了|呢|啊|吗|呀|啦){0,2}$/u
 
@@ -39,7 +45,7 @@ export function uncertainControl(raw: string) {
   return /[?]|\.{2}|。{2}|[,、;]$/u.test(raw.normalize('NFKC').trim())
 }
 
-export function taskControl(raw: string): 'status' | 'cancel' | undefined {
+export function taskControl(raw: string): 'status' | 'result' | 'cancel' | undefined {
   if (!raw || raw.length > 128 || /[\p{Cc}\p{Cf}]/u.test(raw)) return
   const normalized = raw
     .normalize('NFKC')
@@ -58,21 +64,26 @@ export function taskControl(raw: string): 'status' | 'cancel' | undefined {
   // “DSH 任[务]状态”. Never repair a stop instruction by guessing its object.
   let tail = normalized.replace(polite, '')
   let topic = false
+  let asked = readEnding.test(tail)
+  if (asked) tail = tail.replace(/^(?:把|将)/u, '').replace(readEnding, '')
   for (let i = 0; i < 12 && tail; i++) {
     const before = tail
     tail = tail.replace(read, '')
-    if (tail === before) {
-      tail = tail.replace(
-        /^(?:是?DSH|任务|工作|项目|进度条|任(?=状态|进度)|当前|本轮|目前|正在|还在进行中|现在|这次|这个|正在执行的任务|执行|运行|处理)(?:的)?/u,
-        '',
-      )
-      if (tail === before) break
-      topic = true
+    if (tail !== before) {
+      asked = true
+      continue
     }
+    tail = tail.replace(
+      /^(?:是?DSH|任务|工作|项目|进度条|任(?=状态|进度)|当前(?:的?(?:会话|对话)(?:里|中)?)?|本轮|目前|正在执行的任务|正在|还在进行中|现在|这次|这个|执行|运行|处理)(?:的)?/u,
+      '',
+    )
+    if (tail === before) break
+    topic = true
   }
+  if ((topic || asked) && summary.test(tail)) return 'result'
   if (
     (topic || /现在|DSH|状态|进度|进展/u.test(normalized)) &&
-    (status.test(tail) || (topic && running.test(tail)))
+    (status.test(tail) || statusAndSummary.test(tail) || (topic && running.test(tail)))
   )
     return 'status'
   return undefined

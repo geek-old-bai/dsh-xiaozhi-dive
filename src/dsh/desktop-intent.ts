@@ -108,7 +108,7 @@ function navigation(text: string, hasPage: boolean): Move[] | undefined {
 
 // Only classify the literal words here. No app selector, URL, click or text
 // entry is synthesized. DSH gets the complete utterance and owns permission.
-export function requestBody(text: string) {
+export function requestBody(text: string, keepComputer = false) {
   let value = text
     .normalize('NFKC')
     .trim()
@@ -132,7 +132,7 @@ export function requestBody(text: string) {
       // every clause for validation and leave the original DSH prompt intact.
       .replace(/。(?= *(?:(?:然后|接着|再) *)?(?:搜|查找|查一下|查一查))/gu, ',')
       .replace(/(搜索一下|搜索|搜一下|搜一搜|搜)。/gu, '$1,')
-      .replace(/^在 *(?:我的?|这台)? *(?:Mac(?:Book)?|电脑|Windows) *上[,、 ]*(?:帮我)? */iu, '')
+      .replace(/^在 *(?:我的?|这台)? *(?:Mac(?:Book)?|电脑|Windows) *上[,、 ]*(?:帮我)? */iu, keepComputer ? '$&' : '')
       .replace(/^先(?=打开|启动|调出|访问|切到|切换到)/u, '')
   )
 }
@@ -141,13 +141,12 @@ export function requestBody(text: string) {
 // finishes speaking, so that 搜索 never backtracks into 搜 plus a topic 索.
 export function siteSearch(body: string) {
   const start = /^(?:在|使用|用|通过|去) */u.exec(body)
-  if (!start) return
-  const rest = body.slice(start[0].length)
+  const rest = body.slice(start?.[0].length ?? 0)
   for (let i = 1; i <= Math.min(rest.length, 32); i++) {
     const target = rest.slice(0, i)
     if (!page.test(target)) continue
     const action = rest.slice(i).replace(/^ *(?:上|里面|里|中)? *(?:帮我|给我)? */u, '')
-    if (!action) return { target, query: '' }
+    if (!action) return start ? { target, query: '' } : undefined
     const verb = search.exec(action)
     if (verb) return { target, query: action.slice(verb[0].length) }
   }
@@ -288,7 +287,7 @@ export function desktopIntent(text: string, searchContext = false): DesktopInten
   const rest = body
     .slice(opening[0].length)
     .replace(/^(?:电脑上|(?:Mac(?:Book)?|Windows|系统|苹果) *(?:自带|内置)?) *的 */iu, '')
-  const split = /^(.+?)(?=[,、]|然后|接着|并|搜|查找|查一下|查一查|向|往|再| and | then |$)/iu.exec(rest)
+  const split = /^(.+?)(?=[,、]|然后|接着|并|搜|找|查找|查一下|查一查|向|往|再| and | then |$)/iu.exec(rest)
   if (!split) return
   const tail = rest.slice(split[0].length).trim()
   const rawName = tail ? split[1].trim() : split[1].trim().replace(/(?:看看)?吧$|看看$|去$|呀$/u, '')

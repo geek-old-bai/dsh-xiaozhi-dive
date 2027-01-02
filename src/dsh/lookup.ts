@@ -6,6 +6,7 @@ import type { Outcome, Report } from '../tasks/mcp/contract.ts'
 import { answerFor } from '../tasks/mcp/contract.ts'
 import { spokenSummary } from '../tasks/dsh/summary.ts'
 import type { lastTurn } from './last-turn.ts'
+import { progressExcerpt } from './progress.ts'
 
 export type Excerpt = { text: string; history: boolean; progress?: boolean }
 type Last = ReturnType<typeof lastTurn>
@@ -50,7 +51,10 @@ export class Lookup {
     if (last.outcome !== 'complete') return this.close(last.outcome)
     if (this.request && (last.rpcId !== this.request || last.usedTool)) return this.close('unavailable')
     if (!last.text) return this.close('noResult')
-    const summary = !last.privatePrompt && spokenSummary(last.text)
+    // Match the sidebar's filename redaction and instruction filter when
+    // reading a task summary. A history follow-up has its own answer.
+    const summarize = !this.request && this.raw.includes('摘要') ? progressExcerpt : spokenSummary
+    const summary = !last.privatePrompt && summarize(last.text)
     if (!summary) return this.close('privateResult')
     this.close({ outcome: 'complete', summary })
   }
