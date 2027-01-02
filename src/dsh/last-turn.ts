@@ -8,7 +8,7 @@ import { visionSummary } from './vision-context.ts'
 import { isRecord } from '../tasks/voice-contract.ts'
 import type { Outcome } from '../tasks/mcp/contract.ts'
 import type { EventEntry } from './api.ts'
-import { assistantText, inputOf, toolCall, toolReceipt } from './session-events.ts'
+import { assistantText, inputOf, latestTurnNumber, toolCall, toolReceipt } from './session-events.ts'
 import { promptFacts } from './retry-context.ts'
 
 type LastTurn = {
@@ -37,11 +37,19 @@ export function lastTurn(entries: readonly EventEntry[], withText = false): Last
   let computer = false
   let missing = false
   let failed = false
-  const results = new Map<string, boolean>()
+  const hostTurn = latestTurnNumber(entries)
+  const results = new Map<string, Map<unknown, boolean>>()
   for (let i = entries.length - 1; i >= 0; i--) {
     const row = entries[i]
     if (row.type !== 'event') continue
     const { seq, type, data } = row.event
+    if (
+      hostTurn !== undefined &&
+      (type === 'tool/call' || type === 'tool/result' || type === 'turn/end') &&
+      isRecord(data) &&
+      data.turn !== hostTurn
+    )
+      continue
     if (type === 'turn/end') {
       if (end !== undefined) break
       if (!isRecord(data) || !isRecord(data.reason)) return { outcome: 'unavailable' }
@@ -77,16 +85,21 @@ export function lastTurn(entries: readonly EventEntry[], withText = false): Last
     if (type === 'tool/result') {
       afterTool = true
       const { id, failed } = toolReceipt(data)
-      if (id) results.set(id, !failed && !results.has(id))
+      if (id) {
+        const steps = results.get(id) ?? new Map<unknown, boolean>()
+        steps.set(data.step, !failed && !steps.has(data.step))
+        results.set(id, steps)
+      }
     }
     if (type === 'tool/call') {
       afterTool = true
       const call = toolCall(data)
       if (call.computer) {
         computer = true
-        if (!call.id || !results.has(call.id)) missing = true
-        else if (!results.get(call.id)) failed = true
-        if (call.id) results.delete(call.id)
+        const steps = call.id ? results.get(call.id) : undefined
+        if (!steps?.has(data.step)) missing = true
+        else if (!steps.get(data.step)) failed = true
+        steps?.delete(data.step)
       }
     }
     // Never fall back to text from a failed provider attempt.

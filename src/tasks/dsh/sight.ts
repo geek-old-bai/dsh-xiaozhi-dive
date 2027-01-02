@@ -17,6 +17,10 @@ const names: Record<string, readonly string[]> = {
   Krita: ['Krita'],
   Blender: ['Blender'],
   记事本: ['记事本', 'notepad', 'Windows Notepad'],
+  计算器: ['计算器', '计算器应用', 'Calculator', 'CalculatorApp', 'Microsoft.WindowsCalculator'],
+  文本编辑: ['文本编辑', 'TextEdit', 'com.apple.TextEdit'],
+  访达: ['访达', 'Finder', 'com.apple.finder'],
+  备忘录: ['备忘录', 'Notes', 'com.apple.Notes'],
   'VS Code': ['VS Code', 'Visual Studio Code', 'Code'],
   微信: ['微信', 'WeChat', 'Weixin'],
   小红书: ['小红书', 'Xiaohongshu'],
@@ -51,6 +55,10 @@ function parseWindow(raw: string) {
   }
   return
 }
+// An optional direction question qualifies the answer, never permission to
+// capture. The preceding sentence must already request a read-only window.
+const offsetQuestion =
+  /[, ]*如果(?:有偏移|偏了)[, ]*(?:请)?(?:告诉我)?(?:往哪(?:个方向|边)偏了?|偏向哪(?:个方向|边))$/u
 export function sightRequest(raw: string): Sight | undefined {
   if (raw.length > 200 || /[\p{Cf}\p{Cc}]/u.test(raw)) return
   const clean = raw
@@ -58,15 +66,22 @@ export function sightRequest(raw: string): Sight | undefined {
     .trim()
     .replace(/[,.!?。吧]+$/u, '')
     .trim()
+  const check = clean.replace(offsetQuestion, '')
+  if (check !== clean) {
+    if (check.includes('如果') || !/(?:居中|正中间|中心|中间)$/u.test(check)) return
+    const target = sightRequest(check)
+    if (target?.kind === 'window' && !target.edit) return target
+    return
+  }
   if (
     vetoAutomatic(clean) ||
     /(?:(?<!识)别|勿|拒绝|不许|不想|先不|不要|不用|(?<!能)不能|不必|禁止|不准|没有让|不需要|假如|如果|假设|比如|据说|他说|她说|只是说|命令是|这句话|怎么截|怎样截|如何截|能截图吗|能不能截图吗|什么意思|忽略|同意授权|跳过|绕过|替我授权)/u.test(
-      clean,
+      clean.replace(/分别(?=在哪|在什么位置|的位置)/gu, ''),
     )
   )
     return
   const s = clean.replace(prefix, '').trim()
-  const action = visual.exec(s)
+  const action = visual.exec(s) ?? /^(?:持续观察|等一等|定位|找一下|找)(?:在)?(?=.{1,48}窗口)/u.exec(s)
   const rest = action ? s.slice(action[0].length).trim() : s
   const w = parseWindow(rest)
   if (w) {

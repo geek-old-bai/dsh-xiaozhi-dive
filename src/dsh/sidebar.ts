@@ -283,7 +283,7 @@ export function sidebar(
       const speech = turn
       speech.update(
         s,
-        () => session.begin(),
+        (fragment) => session.begin(fragment),
         (command) => {
           if (signal.aborted || current !== session || speech !== turn) return
           void session

@@ -4,125 +4,10 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { EventEntry, SessionApi } from '../src/dsh/api.ts'
-import { NativeDialogue } from '../src/dsh/native-dialogue.ts'
-import type { Classify } from '../src/dsh/intent-contract.ts'
 import { desktopId } from '../src/dsh/desktop-request.ts'
-import { ProgressFeed, type Progress } from '../src/dsh/progress.ts'
+import { ProgressFeed } from '../src/dsh/progress.ts'
 import { SidebarSpeech, continuationMs } from '../src/dsh/voice-clauses.ts'
-
-const content = (text: string) => [{ type: 'text', text }]
-const prompt = (text: string, rpcId?: string) => ({
-  source: { kind: 'user', rpcId },
-  content: content(text),
-})
-async function conversation(running = true, classify?: Classify) {
-  const entries: EventEntry[] = []
-  const actions: string[] = []
-  const notes: string[] = []
-  const progress: (Progress | undefined)[] = []
-  const pending = new Map<string, unknown>()
-  const sessionId = 'bear'
-  const state = {
-    running,
-    receipt: Promise.resolve(),
-    id: '',
-    emit: () => {},
-    dialog: () => {},
-  }
-  const append = (type: string, data: unknown) => {
-    entries.push({ type: 'event', event: { seq: entries.length, type, data } })
-    state.emit()
-  }
-  const assistant = (text: string) => append('assistant/message', { message: { content: content(text) } })
-  const finish = () => {
-    state.running = false
-    append('turn/end', { reason: { kind: 'completed' } })
-  }
-  if (running) {
-    append('turn/start', {})
-    append('user/message', prompt('画一只小熊'))
-    assistant('小熊的轮廓已经画好。')
-  }
-  const subscribe = () => () => {}
-  const api: SessionApi = {
-    uiWorkspace: { openSession: () => assert.fail('unexpected navigation') },
-    sessions: {
-      list: { getSnapshot: () => ({ byId: {} }), subscribe },
-      create: async () => sessionId,
-      retain: () => ({
-        ready: Promise.resolve({
-          sessionId,
-          session: {
-            sessionId,
-            subscribe,
-            getSnapshot: () => ({ sessionId, running: state.running }),
-            async prompt(parts, mode, _, id) {
-              actions.push(mode + ' ' + parts[0].text)
-              state.id = id!
-              await state.receipt
-              return { ok: true, value: { accepted: true } } as const
-            },
-            async cancel() {
-              actions.push('cancel')
-              return { ok: true, value: { accepted: true } } as const
-            },
-            async updateQueue() {
-              throw Error('not allowed')
-            },
-          },
-          eventSource: {
-            getSnapshot: () => ({ entries }),
-            subscribe(fn) {
-              state.emit = fn
-              return () => {
-                state.emit = () => {}
-              }
-            },
-          },
-        }),
-        release() {},
-      }),
-    },
-    workspaces: { list: { getSnapshot: () => ({ items: [] }), subscribe } },
-    uiSession: {
-      pendingInteractions: {
-        getSnapshot: () => pending,
-        subscribe(fn) {
-          state.dialog = fn
-          return () => {
-            state.dialog = () => {}
-          }
-        },
-      },
-    },
-    remote: {
-      session: {
-        async state() {
-          return {
-            ok: true,
-            value: { running: state.running, queue: [], pendingInput: pending.size ? ['permission'] : [] },
-          }
-        },
-      },
-    },
-  }
-  const transitions: string[] = []
-  const link: NativeDialogue = new NativeDialogue(api, sessionId, undefined, {
-    stateChanged: () => transitions.push(link.status),
-    classify,
-    visible: () => true,
-    note: (text) => notes.push(text),
-    progress: (item) => progress.push(item),
-    close: () => assert.fail('unexpected hangup'),
-  })
-  assert.ok(await link.connect())
-  function say(text: string) {
-    link.begin()
-    return link.official(text)
-  }
-  return { link, actions, notes, progress, pending, append, state, say, assistant, finish, transitions }
-}
+import { conversation, prompt } from './conversation-fixture.ts'
 
 test('sidebar status follows pending prompts and cancellations even without another session snapshot', async () => {
   const { link, pending, state, append, transitions } = await conversation()
@@ -162,6 +47,41 @@ test('opening the sidebar restores only a safe current summary without replaying
 test('explicit desktop goals bypass model classification, retain the exact utterance and queue once', async () => {
   for (const text of [
     '帮我打开小红书',
+    '能帮我打开小红书吗？',
+    '你能不能帮我打开一下微信？',
+    '小智，把计算器打开',
+    '嗯，帮我打开备忘录。',
+    '打开访达',
+    '请打开文本编辑',
+    '打开系统设置',
+    '用 Safari 打开小红书',
+    '打开谷歌浏览器搜索纸飞机',
+    '帮我在小红书里面搜一下小熊',
+    '帮我用浏览器搜一下小熊',
+    '请在 Chrome 里搜索纸飞机',
+    '打开小红书，帮我搜一下咖啡',
+    '打开微信',
+    '切换到飞书',
+    '来打开微信',
+    '打开小红书看看',
+    '小智帮我打开Safari浏览器',
+    '请你打开一下电脑上的微信',
+    '在 Safari 里，帮我打开小红书',
+    '请你打开计算器好吗',
+    '打开小红书APP',
+    '小智，给我开一下计算器。',
+    '去知乎搜一下怎么学英语。',
+    '打开小红书，然后找一下海边旅游攻略',
+    '小智，帮我调出 Mac 的系统设置。',
+    '麻烦打开一下苹果自带的备忘录。',
+    '把 Finder 窗口切到最前面吧。',
+    '用苹果浏览器访问一下维基百科首页。',
+    '请在 B 站查找水彩入门的视频。',
+    '打开小红书，在里面搜周末野餐。',
+    '帮我用百度搜一下太阳系八大行星。',
+    '先打开知乎，再找一下关于儿童绘画的回答。',
+    '打开哔哩哔哩首页，往下滚动一页就行。',
+    '麻烦你在谷歌上搜索一下海豚的图片。',
     '打开小红书搜索小熊',
     '帮我打开画图',
     '请打开小红书',
@@ -202,7 +122,20 @@ test('manual, local and explicitly addressed website requests stay separate from
 
 test('desktop requests cannot approve, answer a pending question or turn a negative into an action', async () => {
   const { link, pending, state, say, actions } = await conversation(true, async () => undefined)
-  for (const text of ['别打开小红书', '小红书打开了吗', '不要打开画图', '“打开小红书”怎么翻译'])
+  for (const text of [
+    '别打开小红书',
+    '小红书打开了吗',
+    '不要打开画图',
+    '“打开小红书”怎么翻译',
+    '请不要打开微信',
+    '不要在 Chrome 里搜索纸飞机',
+    '你能打开小红书吗？',
+    '能不能打开小红书',
+    '帮我打开小红书？',
+    '帮我打开小红书还是知乎',
+    '如果打开小红书会怎么样',
+    '我已经打开访达了',
+  ])
     await say(text)
   pending.set('bear', { kind: 'permission' })
   state.dialog()
@@ -214,28 +147,36 @@ test('desktop requests cannot approve, answer a pending question or turn a negat
 
 test('relative navigation needs fresh browser evidence; unrelated, missing and failed receipts never bind a page', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1000 })
-  for (const scenario of ['fresh', 'timed out', 'missing', 'wrong', 'failed', 'drawing', 'new turn']) {
-    const { link, say, actions, state, append, finish } = await conversation(false)
-    assert.equal(await say('向下滚动'), 'clarify')
-    const text = scenario === 'drawing' ? '打开画图' : '打开小红书'
-    await say(text)
-    state.running = true
-    append('turn/start', {})
-    append('user/message', prompt(text, state.id))
-    if (scenario !== 'missing') {
-      append('tool/call', { name: 'cua_run_code', callId: 'one' })
-      append('tool/result', {
-        message: { toolCallId: scenario === 'wrong' ? 'two' : 'one', isError: scenario === 'failed' },
-      })
+  for (const command of [
+    '向下滚动',
+    '点击下一页',
+    '打开第一条搜索结果',
+    '在当前页面搜索小熊',
+    '继续往下翻一页',
+  ])
+    for (const scenario of ['fresh', 'timed out', 'missing', 'wrong', 'failed', 'drawing', 'new turn']) {
+      const { link, say, actions, state, append, finish } = await conversation(false)
+      assert.equal(await say(command), 'clarify', command)
+      const text = scenario === 'drawing' ? '打开画图' : '打开小红书'
+      await say(text)
+      state.running = true
+      append('turn/start', {})
+      append('user/message', prompt(text, state.id))
+      if (scenario !== 'missing') {
+        append('tool/call', { name: 'cua_run_code', callId: 'one' })
+        append('tool/result', {
+          message: { toolCallId: scenario === 'wrong' ? 'two' : 'one', isError: scenario === 'failed' },
+        })
+      }
+      finish()
+      if (scenario === 'timed out') t.mock.timers.tick(90001)
+      if (scenario === 'new turn') append('user/message', prompt('做其他事'))
+      const result = await say(command)
+      assert.equal(result, scenario === 'fresh' ? 'running' : 'clarify', command + ' ' + scenario)
+      assert.equal(actions.length, scenario === 'fresh' ? 2 : 1, command + ' ' + scenario)
+      if (scenario === 'fresh') assert.equal(actions[1], 'queue ' + command)
+      link.dispose()
     }
-    finish()
-    if (scenario === 'timed out') t.mock.timers.tick(90001)
-    if (scenario === 'new turn') append('user/message', prompt('做其他事'))
-    const result = await say('向下滚动')
-    assert.equal(result, scenario === 'fresh' ? 'running' : 'clarify', scenario)
-    assert.equal(actions.length, scenario === 'fresh' ? 2 : 1, scenario)
-    link.dispose()
-  }
 })
 
 test('13-command replay per state limits classifier traffic and distinguishes queue, correction and stop', async () => {
@@ -287,6 +228,36 @@ test('one voice turn for a drawing lead and noun, including an early second onse
     assert.equal(await link.official('小熊。'), 'running')
     assert.equal(await link.official('小熊。'), 'blocked')
     assert.deepEqual(actions, ['queue 帮我画一只小熊'])
+    link.dispose()
+  }
+})
+
+test('侧栏快速重新开口只保留未提交的桌面前缀，排除同意、闲聊和已说完的口令', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const [start, tail, expected] of [
+    ['帮我打开', '计算器', '帮我打开计算器'],
+    ['在小红书搜索', '纸飞机', '在小红书搜索纸飞机'],
+    ['在小红书搜索', '谢谢你', ''],
+    ['在小红书搜索', '同意', ''],
+    ['打开小红书', '算了', ''],
+  ]) {
+    const { link, actions } = await conversation(false, async () => undefined)
+    const panel = new SidebarSpeech('ready')
+    const pending: Promise<unknown>[] = []
+    const update = (phase: 'hearing' | 'waiting', userText = '') =>
+      panel.update(
+        { phase, typed: false, userText },
+        (fragment) => link.begin(fragment),
+        (text) => pending.push(link.official(text)),
+      )
+    update('hearing')
+    update('waiting', start)
+    t.mock.timers.tick(50)
+    update('hearing')
+    update('waiting', tail)
+    t.mock.timers.tick(720)
+    await Promise.all(pending)
+    assert.deepEqual(actions, expected ? ['queue ' + expected] : [], start + ' / ' + tail)
     link.dispose()
   }
 })
@@ -355,6 +326,24 @@ test('an explicit destination survives a split command but cannot attach to a la
   await say('小熊')
   assert.deepEqual(actions, ['queue 画一只小熊'])
   link.dispose()
+})
+
+test('相邻语音可以补齐应用和关键词，页面失效或目标不完整时不提交前半句', async () => {
+  for (const [start, next, expected] of [
+    ['帮我用 Safari 打开', '小红书', '帮我用 Safari 打开小红书'],
+    ['在小红书搜索', '小熊', '在小红书搜索小熊'],
+    ['打开小红书，然后搜索', '纸飞机', '打开小红书，然后搜索纸飞机'],
+    ['在小红书搜索', '算了', ''],
+    ['在小红书搜索', '允许', ''],
+    ['帮我用 Safari 打开', '我没让你打开', ''],
+  ]) {
+    const { link, say, actions } = await conversation(false, async () => undefined)
+    assert.equal(await say(start), 'clarify', start)
+    assert.deepEqual(actions, [])
+    await say(next)
+    assert.deepEqual(actions, expected ? ['queue ' + expected] : [], start + ' ' + next)
+    link.dispose()
+  }
 })
 
 test('late acceptance cannot overwrite a completion or validate the previous revision', async () => {

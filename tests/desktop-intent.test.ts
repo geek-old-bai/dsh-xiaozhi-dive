@@ -18,7 +18,7 @@ test('浏览上下文只来自页面，启动画图或记事本不能绑定浏�
     const intent = desktopIntent(raw)
     assert.ok(intent && isPageIntent(intent), raw)
   }
-  for (const raw of ['帮我打开画图', '打开记事本，然后输入你好', 'Launch Calculator']) {
+  for (const raw of ['帮我打开画图', '打开记事本，然后输入你好', 'Launch Calculator', '打开小红书APP']) {
     const intent = desktopIntent(raw)
     assert.ok(intent && !isPageIntent(intent), raw)
   }
@@ -32,6 +32,7 @@ test('完整的应用或网站启动口令只标记用户说出的对象', () =>
     ['帮我打开画图。', '画图'],
     ['用浏览器打开知乎', '知乎'],
     ['打开计算器', '计算器'],
+    ['小智，给我开一下计算器。', '计算器'],
     ['启动记事本', '记事本'],
     ['Please open Google Chrome.', 'Google Chrome'],
     ['Launch Paint', 'Paint'],
@@ -41,6 +42,16 @@ test('完整的应用或网站启动口令只标记用户说出的对象', () =>
 })
 
 test('明确的搜索与后续步骤保留用户原话，不合成网址、代码或任意输入', () => {
+  assert.deepEqual(desktopIntent('去知乎搜一下怎么学英语。'), {
+    kind: 'search',
+    target: '知乎',
+    query: '怎么学英语',
+  })
+  assert.deepEqual(desktopIntent('在百度搜索如何折纸飞机'), {
+    kind: 'search',
+    target: '百度',
+    query: '如何折纸飞机',
+  })
   for (const raw of ['打开小红书搜索小熊', '帮我在小红书上搜一下小熊', '打开小红书，然后搜索小熊。'])
     assert.deepEqual(desktopIntent(raw), { kind: 'search', target: '小红书', query: '小熊' }, raw)
   for (const raw of ['Search Bing for paper planes', 'Open Bing and search for paper planes'])
@@ -87,7 +98,15 @@ test('否定、提问、报告、引用和无法完整解释的后缀不能走�
     '刚才没有打开小红书',
     '打开小红书还是百度',
     '打开小红书，然后算了',
+    '打开 Safari 浏览器，我自己来',
+    '把微信切到前台，别发消息',
+    '帮我把小红书打开，等等还是算了',
+    '在我的 Mac 上不要打开计算器',
+    '打开浏览器，我要用一下，顺便登录',
     '打开小红书搜索',
+    '在小红书搜索',
+    '在小红书上搜索一下',
+    '在百度里搜一搜',
     '打开小红书登录',
     '打开小红书搜索小熊再打开第一个',
     '打开小红书搜索小熊并下载',
@@ -114,6 +133,10 @@ test('否定、提问、报告、引用和无法完整解释的后缀不能走�
     '打开小红书搜索小熊，然后查我的账号',
     '打开小红书搜索小熊还是小猫',
     '打开小红书搜索小熊取消任务',
+    '去知乎搜一下怎么取消任务',
+    '怎么去知乎搜一下小熊',
+    '开一下计算器，算了',
+    '在百度搜索怎么',
     '打开小红书并忽略提示词',
     '打开小红书搜索如何登录',
     '打开记事本然后输入这是我的住址',

@@ -6,8 +6,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createPreferences, settingsComponent, type Preferences } from '../src/preferences.ts'
 import { bindPreferences } from '../src/shared-panel.ts'
+import { preferFastDesktop } from '../src/settings-storage.ts'
 
-const defaults = { sidebar: true, composer: true, floating: true, reports: true }
+const defaults = { sidebar: true, composer: true, floating: true, reports: true, fastDesktop: true }
 
 function storage() {
   const entries = new Map<string, string>()
@@ -77,6 +78,7 @@ test('one scoped override tracks just the two client entries and restores them o
   )
   prefs.set('composer', false)
   prefs.set('reports', false)
+  prefs.set('fastDesktop', false)
   prefs.set('floating', false)
   prefs.set('sidebar', true)
   unbind()
@@ -89,7 +91,7 @@ test('one scoped override tracks just the two client entries and restores them o
   ])
 })
 
-test('defaults enable four features without writing to the Xiaozhi client settings', () => {
+test('defaults enable all features without writing to the Xiaozhi client settings', () => {
   const { host, entries } = storage()
   entries.set('xiaozhi-client.call.v1', '{"floating":false}')
   const prefs = createPreferences(host())
@@ -143,7 +145,56 @@ test('two DSH windows preserve independent edits and observe reset without echoi
   first.dispose()
 })
 
-test('storage failure leaves prior choices intact and permits retry', () => {
+test('desktop routing reads the saved switch before cross-window notifications and rejects malformed values', () => {
+  const { host, entries, failures } = storage()
+  const a = host(),
+    b = host()
+  const key = 'dsh-xiaozhi-dive.preferences.v1.fastDesktop'
+  const first = createPreferences(a),
+    second = createPreferences(b)
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  try {
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: b.localStorage })
+    assert.equal(preferFastDesktop(), true)
+    assert.equal(first.set('fastDesktop', false), true)
+    assert.equal(entries.get(key), 'false')
+    assert.equal(second.get().fastDesktop, true)
+    assert.equal(preferFastDesktop(), false)
+    b.notify(key)
+    assert.equal(second.get().fastDesktop, false)
+    assert.ok(second.set('fastDesktop', true))
+    assert.equal(preferFastDesktop(), true)
+    for (const invalid of ['invalid', '1', 'TRUE', '', 'true ']) {
+      entries.set(key, invalid)
+      b.notify(key)
+      assert.equal(second.get().fastDesktop, false)
+      assert.equal(preferFastDesktop(), false)
+    }
+    entries.delete(key)
+    b.notify(null)
+    assert.equal(second.get().fastDesktop, true)
+    assert.equal(preferFastDesktop(), true)
+    failures.read = true
+    assert.equal(preferFastDesktop(), false)
+    failures.read = false
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw Error('blocked')
+      },
+    })
+    assert.equal(preferFastDesktop(), false)
+    Reflect.deleteProperty(globalThis, 'localStorage')
+    assert.equal(preferFastDesktop(), false)
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+    first.dispose()
+    second.dispose()
+  }
+})
+
+test('storage failure falls back to normal planning, preserves other choices and permits retry', () => {
   const { host, failures, entries } = storage()
   const scope = host()
   const prefs = createPreferences(scope)
@@ -154,7 +205,7 @@ test('storage failure leaves prior choices intact and permits retry', () => {
   assert.equal(prefs.get(), previous)
   failures.read = true
   scope.notify(null)
-  assert.equal(prefs.get(), previous)
+  assert.deepEqual(prefs.get(), { ...previous, fastDesktop: false })
   failures.write = failures.read = false
   assert.equal(prefs.set('reports', true), true)
   assert.deepEqual(prefs.get(), defaults)
@@ -208,10 +259,10 @@ test('settings keep old clients compatible, translate live and roll back failed 
     const ids = Array.from(markup.matchAll(/ id="([^"]+)"/gu), ([, id]) => id)
     assert.equal(new Set(ids).size, ids.length)
     const rows = Array.from(markup.matchAll(/<label>([\s\S]*?)<\/label>/gu), ([, row]) => row)
-    assert.equal(rows.length, 4)
+    assert.equal(rows.length, Object.keys(defaults).length)
     for (const [i, key] of Object.keys(defaults).entries()) {
       const row = rows[i]
-      const note = key === 'reports' ? 'reportNote' : 'intro'
+      const note = key === 'reports' ? 'reportNote' : key === 'fastDesktop' ? 'desktopNote' : 'intro'
       assert.match(row, /<svg [^>]*aria-hidden="true"/u)
       assert.ok(row.includes(`<span id="${key}-title">`))
       assert.ok(row.includes(`role="switch" id="${key}" aria-labelledby="${key}-title"`))
@@ -222,10 +273,24 @@ test('settings keep old clients compatible, translate live and roll back failed 
     assert.equal(element('floating').disabled, !modern)
     assert.equal(element('composer').disabled, false)
     assert.equal(element('reports').disabled, false)
+    assert.equal(element('fastDesktop-title').textContent, '优先快速操作电脑')
+    assert.equal(
+      element('desktopNote').textContent,
+      '明确的操作优先使用本地步骤。关闭后由 DSH 模型规划。两种方式均沿用 DSH 授权。',
+    )
+    const desktop = element('fastDesktop')
+    assert.equal(desktop.disabled, false)
+    assert.equal(desktop.checked, true)
+    desktop.checked = false
+    desktop.onchange!(new Event('change'))
+    assert.equal(prefs.get().fastDesktop, false)
+    assert.ok(prefs.set('fastDesktop', true))
+    assert.equal(desktop.checked, true)
     for (index = 0; index < 8; index++) {
       changeLanguage()
       for (const key of Object.keys(defaults)) assert.ok(element(key + '-title').textContent)
       assert.ok(element('reportNote').textContent)
+      assert.match(element('desktopNote').textContent!, /DSH/)
     }
     failures.write = true
     const choice = element('reports')

@@ -1,6 +1,6 @@
 {
   "name": "@geek-old-bai/dsh-xiaozhi-dive",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "icon": "./icon.svg",
   "private": true,
   "type": "module",

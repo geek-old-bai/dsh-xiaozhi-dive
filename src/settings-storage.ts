@@ -11,3 +11,16 @@ export function previousKey(key: string) {
 export function readSetting(store: Pick<Storage, 'getItem'>, key: string) {
   return store.getItem(key) ?? store.getItem(previousKey(key))
 }
+
+export const preferencePrefix = 'dsh-xiaozhi-dive.preferences.v1.'
+
+// Read the current window's choice at dispatch, including when another
+// window has changed it before the storage event reaches the settings UI.
+export function preferFastDesktop(host: { readonly localStorage: Pick<Storage, 'getItem'> } = globalThis) {
+  try {
+    const value = readSetting(host.localStorage, preferencePrefix + 'fastDesktop')
+    return value === null || value === 'true'
+  } catch {
+    return false
+  }
+}

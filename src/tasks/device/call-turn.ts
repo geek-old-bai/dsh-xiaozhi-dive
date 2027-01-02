@@ -10,6 +10,7 @@ import type { Action, Outcome, Report } from '../mcp/contract.ts'
 import { callControl } from '../dsh/speech.ts'
 import { drawingRequest, drawingSubject } from '../dsh/drawing-request.ts'
 import { partialCommand } from '../dsh/current-task.ts'
+import { desktopCaption, desktopLead, joinDesktop } from '../../dsh/desktop-fragment.ts'
 
 // The official endpoint is manual. Allow a short pause inside an instruction,
 // e.g. “创建一个，3D 小车”. Explicit user endMs still takes priority in VoiceGate.
@@ -70,6 +71,10 @@ export function mergeSpeech(before: string, incoming: string): string {
   const first = lead ?? trim(before)
   const next = trim(incoming)
   if (!first) return incoming.trim()
+  const desktop = joinDesktop(before, incoming)
+  if (desktop !== undefined) return desktop
+  if (previewRequest(first)?.bare && next && !next.startsWith(first) && !first.endsWith(next))
+    return first + incoming.trim()
   // STT may append a standalone question mark or revise only the final
   // punctuation. Preserve that evidence before deduplicating the captions.
   const cancelling = taskControl(before) === 'cancel'
@@ -173,6 +178,7 @@ export class CallTurn {
   #closed = false
   #listening = true
   #text = ''
+  #withdrawn = false
   #settle?: ReturnType<typeof setTimeout>
   #settleUntil = 0
   #deadline?: ReturnType<typeof setTimeout>
@@ -217,6 +223,7 @@ export class CallTurn {
         this.#router.localTranscript &&
         subject &&
         subject.length <= 12 &&
+        !desktopCaption(this.#text) &&
         callControl(this.#text).kind === 'draft' &&
         !drawingRequest(this.#text)
       ) {
@@ -253,13 +260,21 @@ export class CallTurn {
     this.playback(play)
   }
   caption(raw: string) {
-    if (!this.#valid() || this.#delivery || !raw.trim()) return
+    if (!this.#valid() || this.#delivery || this.#withdrawn || !raw.trim()) return
     const part = trim(this.#text)
     const suffix = trim(raw)
-    let text =
-      part && previewRequest(part)?.bare && suffix && !suffix.startsWith(part) && !part.endsWith(suffix)
-        ? part + raw.trim()
-        : mergeSpeech(this.#text, raw)
+    let text = mergeSpeech(this.#text, raw)
+    if (!text) {
+      clearTimeout(this.#settle)
+      this.#withdrawn = this.#local = true
+      this.#text = ''
+      this.#evidence?.fill(0)
+      this.#evidence = undefined
+      this.#query = undefined
+      this.#buffer.length = 0
+      this.#router.caption(raw.trim())
+      return
+    }
     if (text === this.#text) {
       // A rejected continuation must also retire the pending object slot.
       // Otherwise “画一只 / 算了” could be completed by a later unrelated noun.
@@ -319,7 +334,7 @@ export class CallTurn {
   }
   // Called only on a new microphone onset. Retire the pending turn before
   // handing its prefix to the same dialogue. Never run heard() during teardown.
-  takeUnfinishedDrawing() {
+  takeUnfinishedRequest() {
     if (
       !this.#valid() ||
       this.#listening ||
@@ -328,7 +343,7 @@ export class CallTurn {
       performance.now() >= this.#settleUntil
     )
       return
-    const lead = drawingLead(this.#text)
+    const lead = desktopLead(this.#text) ? this.#text : drawingLead(this.#text)
     if (!lead) return
     this.close()
     return lead
@@ -339,6 +354,7 @@ export class CallTurn {
     const delay =
       this.#feedback ||
       drawingLead(this.#text) ||
+      desktopCaption(this.#text) === 'lead' ||
       partialCommand(this.#text) ||
       previewRequest(this.#text)?.bare ||
       taskControl(this.#text) === 'cancel' ||
@@ -355,7 +371,13 @@ export class CallTurn {
     this.#seen.add(ticket)
     this.#pending.set(ticket, action)
     if (this.#delivery) this.#respond()
-    else if (!this.#deadline) this.#deadline = setTimeout(() => this.#route(), maxWaitForTranscript)
+    else if (!this.#deadline)
+      this.#deadline = setTimeout(() => {
+        this.#deadline = undefined
+        // A late first caption owns its full settling window. This timer
+        // only handles MCP arriving without any transcript at all.
+        if (!this.#text) this.#route()
+      }, maxWaitForTranscript)
   }
   #route() {
     if (!this.#valid() || this.#listening) return
@@ -363,7 +385,7 @@ export class CallTurn {
     clearTimeout(this.#deadline)
     this.#deadline = undefined
     if (!this.#text) {
-      this.#router.missing?.()
+      if (!this.#withdrawn) this.#router.missing?.()
       this.#respond()
       return
     }

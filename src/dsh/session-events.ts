@@ -3,7 +3,15 @@
 // https://github.com/geek-old-bai/dsh-xiaozhi-dive
 
 import { isRecord } from '../tasks/voice-contract.ts'
-import type { SessionEvent } from './api.ts'
+import type { EventEntry, SessionEvent } from './api.ts'
+
+// Some existing local histories have only the call id. In a numbered DSH
+// turn, an id can be reused by another turn or step.
+export function latestTurnNumber(entries: readonly EventEntry[]) {
+  const data = entries.findLast((row) => row.type === 'event' && row.event.type === 'turn/start')?.event
+    .data
+  return isRecord(data) && typeof data.turn === 'number' ? data.turn : undefined
+}
 
 type Input = { kind: 'user'; rpcId?: string } | { kind: 'retry'; rpcId: string } | { kind: 'invalid' }
 const nonempty = (v: unknown): v is string => typeof v === 'string' && !!v.trim()
@@ -49,7 +57,11 @@ export function toolCall(data: Record<string, unknown>) {
   const id = nonempty(data.callId) ? data.callId : undefined
   // Saved task transcripts can still identify the previous scroll tool.
   const computer =
-    name === 'cua' || name === 'cua_run_code' || name === 'xiaozhi_dive_scroll' || name === 'skydive_scroll'
+    name === 'cua' ||
+    name === 'cua_run_code' ||
+    name === 'xiaozhi_dive_open_app' ||
+    name === 'xiaozhi_dive_scroll' ||
+    name === 'skydive_scroll'
   return { name, id, computer }
 }
 

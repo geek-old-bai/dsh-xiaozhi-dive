@@ -148,7 +148,7 @@ test('same utterance joins an incomplete drawing caption once, including cumulat
     turn.caption('帮我画一只……')
     turn.finish()
     turn.caption(suffix)
-    assert.equal(turn.takeUnfinishedDrawing(), undefined)
+    assert.equal(turn.takeUnfinishedRequest(), undefined)
     await turn.drain()
     assert.deepEqual(heard, ['帮我画一只小熊。'])
     turn.close()
@@ -158,18 +158,36 @@ test('same utterance joins an incomplete drawing caption once, including cumulat
 test('only one unsubmitted object slot can cross a rapid microphone restart', async () => {
   const { turn, heard } = simulatedTurn()
   turn.caption('画一只……')
-  assert.equal(turn.takeUnfinishedDrawing(), undefined)
+  assert.equal(turn.takeUnfinishedRequest(), undefined)
   turn.finish()
-  assert.equal(turn.takeUnfinishedDrawing(), '画一只')
-  assert.equal(turn.takeUnfinishedDrawing(), undefined)
+  assert.equal(turn.takeUnfinishedRequest(), '画一只')
+  assert.equal(turn.takeUnfinishedRequest(), undefined)
   await turn.drain()
   assert.deepEqual(heard, [])
 
-  for (const raw of ['画一只小熊', '取消任务', '请问', '画一只？', '授权', '帮我创建一个']) {
+  for (const raw of ['帮我打开', '帮我用 Safari 打开', '在小红书搜索']) {
+    const { turn, heard } = simulatedTurn()
+    turn.caption(raw)
+    turn.finish()
+    assert.equal(turn.takeUnfinishedRequest(), raw)
+    assert.equal(turn.takeUnfinishedRequest(), undefined)
+    await turn.drain()
+    assert.deepEqual(heard, [])
+  }
+  for (const raw of [
+    '打开小红书',
+    '打开计算器',
+    '画一只小熊',
+    '取消任务',
+    '请问',
+    '画一只？',
+    '授权',
+    '帮我创建一个',
+  ]) {
     const { turn } = simulatedTurn()
     turn.caption(raw)
     turn.finish()
-    assert.equal(turn.takeUnfinishedDrawing(), undefined, raw)
+    assert.equal(turn.takeUnfinishedRequest(), undefined, raw)
     turn.close()
   }
   for (const suffix of ['算了', '先别画了', '取消任务', '停止', '允许', '？']) {
@@ -177,7 +195,7 @@ test('only one unsubmitted object slot can cross a rapid microphone restart', as
     turn.caption('画一只……')
     turn.finish()
     turn.caption(suffix)
-    assert.equal(turn.takeUnfinishedDrawing(), undefined, suffix)
+    assert.equal(turn.takeUnfinishedRequest(), undefined, suffix)
     await turn.drain()
     assert.deepEqual(heard, suffix === '停止' ? ['停止'] : [])
     turn.close()
@@ -187,8 +205,8 @@ test('only one unsubmitted object slot can cross a rapid microphone restart', as
   obsolete.turn.caption('画一只')
   obsolete.turn.finish()
   live = false
-  assert.equal(obsolete.turn.takeUnfinishedDrawing(), undefined)
+  assert.equal(obsolete.turn.takeUnfinishedRequest(), undefined)
   obsolete.turn.close()
-  assert.equal(obsolete.turn.takeUnfinishedDrawing(), undefined)
+  assert.equal(obsolete.turn.takeUnfinishedRequest(), undefined)
   assert.deepEqual(obsolete.heard, [])
 })

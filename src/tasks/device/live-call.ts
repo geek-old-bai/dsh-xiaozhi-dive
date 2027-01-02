@@ -385,7 +385,7 @@ export class OfficialCall {
     // Closing the old playback is local and synchronous. DevicePort serialises
     // the old server abort before the next listen, never a DSH cancellation.
     this.#port.cancelReport()
-    const fragment = this.#phase === 'waiting' ? this.#turn?.takeUnfinishedDrawing() : undefined
+    const fragment = this.#phase === 'waiting' ? this.#turn?.takeUnfinishedRequest() : undefined
     this.#interrupted ||= this.#phase === 'waiting' || this.#phase === 'speaking'
     this.#reset()
     const token = this.#epoch

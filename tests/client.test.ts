@@ -177,6 +177,18 @@ test(
     t.after(() => port.disconnect())
     assert.ok((await port.connect({ kind: 'official' }, 'current')).ok)
     const names = packets.get(1).result.tools.map((tool: { name: string }) => tool.name)
+    // Check the actual tools/list JSON sent by the base client, not just
+    // the Dive-side definitions before registration and serialization.
+    const listed = (name: string) =>
+      packets.get(1).result.tools.find((tool: { name: string }) => tool.name === name)
+    for (const tool of toolsFor('current')) {
+      assert.equal(listed(tool.name).description, tool.description)
+      assert.deepEqual(listed(tool.name).inputSchema, tool.inputSchema)
+    }
+    assert.match(listed('dsh_route').description, /每句只选一个工具/)
+    assert.match(listed('dsh_chat').inputSchema.properties.prompt.description, /本轮用户原话/)
+    assert.match(listed('dsh_chat').description, /收到本轮回执/)
+    assert.match(listed('dsh_cancel').description, /不要取消任务/)
     assert.ok(names.includes('dsh_status') && names.includes('self.get_device_status'))
     assert.ok(names.every((n: string) => n.startsWith('dsh_') || n === 'self.get_device_status'))
     assert.ok((await port.send('listen')).ok)

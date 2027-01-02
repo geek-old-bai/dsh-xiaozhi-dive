@@ -1,0 +1,379 @@
+// SPDX-FileCopyrightText: 2026 geek-old-bai
+// SPDX-License-Identifier: MIT
+// https://github.com/geek-old-bai/dsh-xiaozhi-dive
+
+import assert from 'node:assert/strict'
+import test, { type TestContext } from 'node:test'
+import { contextWindow } from '../src/dsh/intent-router.ts'
+import { desktopId } from '../src/dsh/desktop-request.ts'
+import { lastTurn } from '../src/dsh/last-turn.ts'
+import { conversation, prompt } from './conversation-fixture.ts'
+
+const route = { name: 'dsh_route', value: '' } as const
+const status = { name: 'dsh_status', value: '' } as const
+const read = { name: 'dsh_result', value: '' } as const
+const injected = { name: 'dsh_chat', value: '打开另一个应用' } as const
+
+// One live binding for the entire sequence. Provide only DSH event shapes,
+// including a separate RPC acknowledgement and the later native tool receipt.
+async function desktop(t: TestContext) {
+  const classified: string[] = []
+  const session = await conversation(false, async (_, input) => {
+    classified.push(input.speech)
+    return 'chat'
+  })
+  const { link, actions, say, state, append, assistant, finish } = session
+  t.after(() => link.dispose())
+  const ids = new Set<string>()
+  const expected: string[] = []
+  async function submit(speech: string, mode = 'queue', speaking = false) {
+    const result = await (speaking ? link.official(speech) : say(speech))
+    assert.equal(result, 'running', speech)
+    const id = state.id
+    assert.ok(desktopId(id), speech)
+    assert.ok(!ids.has(id))
+    ids.add(id)
+    expected.push(mode + ' ' + speech)
+    assert.deepEqual(actions, expected)
+    assert.equal(await link.report(route, speech, result), result)
+    await link.report(injected, speech, result)
+    assert.equal(await link.official(speech), 'blocked')
+    assert.deepEqual(actions, expected)
+    return (turn?: number) => {
+      if (!state.running) {
+        state.running = true
+        append('turn/start', turn === undefined ? {} : { turn })
+      }
+      const input = prompt(speech, id)
+      append('user/message', turn === undefined ? input : { ...input, turn, step: 1 })
+      assert.equal(link.status, 'running')
+    }
+  }
+  function call(name = 'cua_run_code') {
+    const callId = crypto.randomUUID()
+    append('tool/call', { name, callId })
+    return (failed = false) => append('tool/result', { message: { toolCallId: callId, isError: failed } })
+  }
+  async function run(speech: string, text: string, tool?: string) {
+    const accept = await submit(speech)
+    accept()
+    call(tool)()
+    assistant(text)
+    finish()
+    assert.equal(link.status, 'complete', speech)
+  }
+  async function noWrite(speech: string, outcome: 'clarify' | 'approval' | 'stopped') {
+    const result = await say(speech)
+    assert.equal(result, outcome, speech)
+    await link.report(injected, speech, result)
+    assert.deepEqual(actions, expected)
+  }
+  async function result(summary: string) {
+    const speech = '刚才的任务结果是什么'
+    const outcome = await say(speech)
+    assert.equal(outcome, 'complete')
+    const report = await link.report(read, speech, outcome)
+    assert.ok(typeof report === 'object' && report.summary.includes(summary), JSON.stringify(report))
+    assert.equal(await link.report(read, speech, outcome), 'blocked')
+    assert.deepEqual(actions, expected)
+  }
+  return { ...session, submit, run, call, noWrite, result, classified }
+}
+
+// The normal fixtures exercise older snapshots without turn/step. Here use
+// DSH's numbered frames. The same call ID is deliberate: an old receipt
+// must neither complete a new request nor consume its pending observation.
+async function numbered(t: TestContext) {
+  const d = await desktop(t)
+  const callId = 'same-id'
+  const call = (turn: number, step = 1) =>
+    d.append('tool/call', { turn, step, name: 'cua_run_code', callId, arguments: '{}' })
+  const reply = (turn: number, step = 1) =>
+    d.append('tool/result', { turn, step, message: { toolCallId: callId, isError: false } })
+  const finish = (turn: number, kind = 'completed') => {
+    d.state.running = false
+    d.append('turn/end', { turn, reason: { kind } })
+  }
+  const open = async (turn: number, speech: string) => {
+    const start = await d.submit(speech)
+    start(turn)
+  }
+  await open(1, '打开小红书')
+  call(1)
+  reply(1)
+  return { d, call, reply, finish, open }
+}
+
+for (const kind of ['max-tokens', 'interrupted', 'forked', 'custom-end']) {
+  test('非正常结束不能沿用本轮已有的网页回执 · ' + kind, async (t) => {
+    const { d, finish } = await numbered(t)
+    finish(1, kind)
+    assert.notEqual(d.link.status, 'running')
+    assert.notEqual(d.link.status, 'complete')
+    await d.noWrite('点击下一页', 'clarify')
+    await d.run('打开知乎', '首页已显示。')
+    await d.run('点击下一页', '已翻到下一页。')
+  })
+}
+
+for (const kind of ['completed', 'aborted']) {
+  test('前一轮迟到的结束事件不会关闭本轮工具流 · ' + kind, async (t) => {
+    const { d, call, reply, finish, open } = await numbered(t)
+    finish(1)
+    await open(2, '打开百度')
+    call(2)
+    d.append('turn/end', { turn: 1, reason: { kind } })
+    reply(2)
+    finish(2)
+    assert.equal(d.link.status, 'complete')
+    assert.equal(lastTurn(d.entries).computer, 'verified')
+    await d.run('点击下一页', '已翻到下一页。')
+  })
+}
+
+for (const mismatch of ['previous pair', 'previous call', 'previous result', 'wrong step']) {
+  test('当前网页缺少配对回执时不能借用同 ID 的其他调用 · ' + mismatch, async (t) => {
+    const { d, call, reply, finish, open } = await numbered(t)
+    finish(1)
+    await open(2, '打开百度')
+    call(mismatch === 'previous pair' || mismatch === 'previous call' ? 1 : 2)
+    reply(
+      mismatch === 'previous pair' || mismatch === 'previous result' ? 1 : 2,
+      mismatch === 'wrong step' ? 2 : 1,
+    )
+    finish(2)
+    assert.notEqual(d.link.status, 'complete')
+    assert.equal(lastTurn(d.entries).computer, 'missing')
+    await d.noWrite('点击下一页', 'clarify')
+    await d.run('打开知乎', '首页已显示。')
+    await d.run('点击下一页', '已翻到下一页。')
+  })
+}
+
+test('旧轮次和错步骤的同 ID 结果不会消耗随后到达的正确回执', async (t) => {
+  const { d, call, reply, finish, open } = await numbered(t)
+  finish(1)
+  await open(2, '打开百度')
+  call(2, 2)
+  reply(1, 2)
+  reply(2, 1)
+  await d.noWrite('点击下一页', 'clarify')
+  reply(2, 2)
+  finish(2)
+  assert.equal(d.link.status, 'complete')
+  assert.equal(lastTurn(d.entries).computer, 'verified')
+  await d.run('点击下一页', '已翻到下一页。')
+})
+
+for (const [open, search, first, scroll, back] of [
+  ['帮我打开小红书', '在当前页面搜索纸飞机', '点击第一条搜索结果', '向下滚动一页', '返回上一页'],
+  ['用 Safari 打开知乎', '在当前网页搜索小熊', '打开第二个搜索结果', '继续往下翻一页', '返回上一页'],
+  ['用 Chrome 打开百度', '在当前页面搜一下天气', '点开第三条搜索结果', '下滑一屏', '返回上一页'],
+]) {
+  test('同一通话连续操作、查状态、打断和复核最终结果 · ' + open, async (t) => {
+    const d = await desktop(t)
+    await d.run(open, '首页已显示。')
+    await d.run(search, '搜索结果已显示。', 'cua')
+    const query = '获取 DSH 任务状态'
+    const outcome = await d.say(query)
+    assert.equal(outcome, 'complete')
+    const receipt = await d.link.report(status, query, outcome)
+    assert.ok(typeof receipt === 'object' && receipt.summary.includes('搜索结果已显示'))
+    assert.equal(await d.link.report(status, query, outcome), 'blocked')
+    await d.run(first, '文章页面已显示。')
+    await d.noWrite('打断', 'stopped')
+    await d.run(scroll, '页面已下移。', open.includes('Safari') ? 'cua_run_code' : 'xiaozhi_dive_scroll')
+    await d.result('页面已下移')
+    await d.run(back, '已回到搜索结果页。')
+    await d.result('已回到搜索结果页')
+    assert.equal(d.actions.length, 5)
+    assert.deepEqual(d.classified, [])
+  })
+}
+
+test('长通话持续操作五个站点，每轮只写一次，打断与复查不会清除网页任务', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+  const d = await desktop(t)
+  for (const [site, topic] of [
+    ['知乎', '纸飞机'],
+    ['小红书', '小熊'],
+    ['百度', '天气'],
+    ['哔哩哔哩', '水彩画'],
+    ['微博', '旅行'],
+  ]) {
+    await d.run('打开' + site, '首页已显示。')
+    await d.run('在当前页面搜索' + topic, '搜索结果已显示。')
+    // Reuse the same utterances across separate fresh turns. Deduplication
+    // must only apply to repeated captions in the same microphone turn.
+    for (const ordinal of ['一', '二', '三']) {
+      t.mock.timers.tick(40_000)
+      await d.run('打开第' + ordinal + '条搜索结果', '文章已显示。')
+      await d.noWrite('打断', 'stopped')
+      await d.run('向下滚动一屏', '已下移一屏。')
+      await d.run('返回上一页', topic + '结果页已恢复。')
+      await d.result(topic + '结果页已恢复')
+    }
+  }
+  assert.equal(d.actions.length, 55)
+  assert.deepEqual(d.classified, [])
+})
+
+test('同一轮两次观察均返回后可以插话继续，授权期间和回执未齐时不得操作', async (t) => {
+  const d = await desktop(t)
+  const start = await d.submit('打开小红书')
+  start()
+  const observed = d.call('cua')
+  const operated = d.call()
+  d.pending.set('bear', { kind: 'permission' })
+  d.state.dialog()
+  await d.noWrite('点击下一页', 'approval')
+  d.pending.clear()
+  d.state.dialog()
+  operated()
+  await d.noWrite('点击下一页', 'clarify')
+  observed()
+  await d.noWrite('停一下', 'stopped')
+  assert.equal(d.link.status, 'running')
+  const resume = await d.submit('点击下一页', 'steer')
+  resume()
+  d.call()()
+  d.assistant('已翻至下一页。')
+  d.finish()
+  await d.result('已翻至下一页')
+  assert.deepEqual(d.actions, ['queue 打开小红书', 'steer 点击下一页'])
+})
+
+for (const scenario of ['expired', 'app', 'failed', 'late', 'external', 'unlink', 'cancel']) {
+  test('网页失效、应用切换、任务失败或外部输入后须重新指定目标 · ' + scenario, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+    const d = await desktop(t)
+    await d.run('打开知乎', '首页已显示。')
+    await d.run('在当前页面搜索绘画', '绘画结果已显示。')
+    if (scenario === 'expired') t.mock.timers.tick(contextWindow)
+    if (scenario === 'app') await d.run('打开计算器', '计算器可见。', 'xiaozhi_dive_open_app')
+    if (scenario === 'external') d.append('user/message', prompt('处理另一件事'))
+    if (scenario === 'unlink') d.link.revokeVoice()
+    if (['failed', 'late', 'cancel'].includes(scenario)) {
+      const accept = await d.submit('点击下一页')
+      accept()
+      const done = d.call()
+      if (scenario === 'cancel') {
+        d.state.running = false
+        d.append('turn/end', { reason: { kind: 'aborted' } })
+        done()
+      } else {
+        if (scenario === 'failed') done(true)
+        d.finish()
+        assert.equal(d.link.status, scenario === 'failed' ? 'failed' : 'unavailable')
+        if (scenario === 'late') done()
+      }
+    }
+    await d.noWrite('打开第一条搜索结果', 'clarify')
+    await d.run('打开百度', '搜索页已显示。')
+    await d.run('往下滚动', '页面已下移。')
+  })
+}
+
+test('前一轮已打开网页，下一句录音期间恰好正常结束，仍可在已核实的页面继续', async (t) => {
+  const d = await desktop(t)
+  const start = await d.submit('打开百度')
+  start()
+  d.call()()
+  d.assistant('首页已显示。')
+  d.link.begin()
+  d.finish()
+  const accept = await d.submit('在当前页面搜索纸飞机', 'queue', true)
+  accept()
+  d.call()()
+  d.assistant('纸飞机搜索结果已显示。')
+  d.finish()
+  await d.result('纸飞机搜索结果已显示')
+})
+
+test('录音跨越另一条已排队页面的认领和完成，不能把旧页指令送到新页', async (t) => {
+  const d = await desktop(t)
+  await d.run('打开知乎', '首页已显示。')
+  const start = await d.submit('打开百度')
+  d.link.begin()
+  start()
+  d.call()()
+  d.finish()
+  const stale = '打开第一条搜索结果'
+  assert.equal(await d.link.official(stale), 'clarify')
+  assert.equal(d.actions.length, 2)
+  await d.run('在当前页面搜索小熊', '搜索结果已显示。')
+})
+
+test('录音开始时尚未取得页面回执，转写到达前才完成的观察不能补发旧指令', async (t) => {
+  const d = await desktop(t)
+  const start = await d.submit('打开百度')
+  start()
+  const observed = d.call()
+  d.link.begin()
+  observed()
+  d.finish()
+  const text = '点击下一页'
+  const result = await d.link.official(text)
+  assert.equal(result, 'clarify')
+  await d.link.report(injected, text, result)
+  assert.deepEqual(d.actions, ['queue 打开百度'])
+  await d.run(text, '已翻到下一页。')
+})
+
+for (const replay of ['delayed result', 'repeated pair']) {
+  test('已结束的页面不能通过旧回执延长九十秒有效期 · ' + replay, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+    const d = await desktop(t)
+    const start = await d.submit('打开小红书')
+    start()
+    const call = { name: 'cua_run_code', callId: 'old-page' }
+    const receipt = { message: { toolCallId: call.callId, isError: false } }
+    d.append('tool/call', call)
+    d.append('tool/result', receipt)
+    d.assistant('首页已显示。')
+    t.mock.timers.tick(contextWindow - 1000)
+    d.finish()
+    if (replay === 'repeated pair') d.append('tool/call', call)
+    d.append('tool/result', receipt)
+    d.link.begin()
+    t.mock.timers.tick(1000)
+    assert.equal(await d.link.official('点击下一页'), 'clarify')
+    assert.deepEqual(d.actions, ['queue 打开小红书'])
+    await d.run('打开知乎', '首页已显示。')
+    await d.run('点击下一页', '已翻到下一页。')
+  })
+}
+
+test('解除关联后原请求才开始运行，迟到的页面回执不能授权下一次通话', async (t) => {
+  const d = await desktop(t)
+  const start = await d.submit('打开百度')
+  d.link.revokeVoice()
+  start()
+  d.call()()
+  d.finish()
+  await d.noWrite('点击下一页', 'clarify')
+  await d.run('打开小红书', '首页已显示。')
+  await d.run('点击下一页', '已翻到下一页。')
+})
+
+test('多次解除关联后，待认领队列仍按原顺序完成，每次重连都须重新确认网页', async (t) => {
+  const d = await desktop(t)
+  const first = await d.submit('打开百度')
+  const second = await d.submit('打开知乎')
+  d.link.revokeVoice()
+  first()
+  d.call()()
+  d.finish()
+  await d.noWrite('点击下一页', 'clarify')
+  const last = await d.submit('打开小红书')
+  d.link.revokeVoice()
+  for (const start of [second, last]) {
+    start()
+    d.call()()
+    d.finish()
+    await d.noWrite('点击下一页', 'clarify')
+  }
+  assert.deepEqual(d.actions, ['queue 打开百度', 'queue 打开知乎', 'queue 打开小红书'])
+  await d.run('打开哔哩哔哩', '首页已显示。')
+  await d.run('打开第一条搜索结果', '文章已显示。')
+})

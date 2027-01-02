@@ -8,6 +8,9 @@ import type { PicturePin } from './picture.ts'
 import type { EventEntry } from './api.ts'
 import type { PhotoError } from './window-photo.ts'
 import { imageBlock } from './window-photo.ts'
+import { inspectionChoice, modelKey, readChoice } from './vision-choice.ts'
+import { controlQuery, controlLabels, type ControlQuery } from './window-control.ts'
+import { locationQuery, watching } from './control-request.ts'
 import { inputOf, toolCall, toolReceipt } from './session-events.ts'
 
 // Persisted DSH observations identify their source by this exact value.
@@ -24,10 +27,20 @@ export function picturePin(id: unknown): PicturePin | undefined {
   return { end, latest, number }
 }
 export const visionId = (id: unknown): id is string =>
-  typeof id === 'string' && (/^xz-view-[0-9a-f]{8}-[0-9a-f-]{27}$/u.test(id) || !!picturePin(id))
-export const requestId = (text: string, pin?: PicturePin) =>
-  (pin ? ['xz-pic', pin.end, pin.latest, pin.number, ''].join('-') : sightRequest(text) ? 'xz-view-' : '') +
-  crypto.randomUUID()
+  typeof id === 'string' &&
+  (/^xz-view-[0-9a-f]{8}-[0-9a-f-]{27}$/u.test(id) || !!picturePin(id) || !!inspectionChoice(id))
+export function requestId(text: string, pin?: PicturePin) {
+  const uid = crypto.randomUUID()
+  if (pin) return ['xz-pic', pin.end, pin.latest, pin.number, uid].join('-')
+  const target = sightRequest(text)
+  if (!target) return uid
+  if (target.kind === 'window' && !target.edit) {
+    const choice = readChoice()
+    if (watching(text) && choice !== 'ocr') return 'xz-look-controls-' + uid
+    if (choice !== 'dialogue') return 'xz-look-' + choice + '-' + uid
+  }
+  return 'xz-view-' + uid
+}
 export type Observation = {
   request: string
   step: number
@@ -41,11 +54,21 @@ export const reasons: Record<
   | 'stalePicture'
   | 'noOriginal'
   | 'noRevision'
+  | 'controlsOnly'
+  | 'ocrOnly'
+  | 'readerMissing'
+  | 'readerFailed'
+  | 'readerHost'
   | 'unconfirmed'
   | 'expired'
   | 'unchanged',
   string
 > = {
+  controlsOnly: '仅检查控件，未能确认目标。本次没有截图。',
+  ocrOnly: '请说出窗口和要找的文字，例如“定位记事本窗口里的查找按钮”。本次没有截图。',
+  readerMissing: '所选视觉模型不可用，本次没有发送画面。请在 XiaozhiDive 设置里检查模型。',
+  readerFailed: '没有收到可靠的视觉结论。未改用其他模型或重复发送。',
+  readerHost: 'DSH 当前的截图配置要求会话模型支持图片。本次没有发送画面。',
   unconfirmed: '没有取得本次操作的有效回执，尚未核实结果。',
   stalePicture: '会话或作品已变化，未能确认要改的图片。',
   noOriginal: '没有读到上轮的原图，暂时无法核实修改。',
@@ -77,6 +100,99 @@ export const verdicts = {
   颜色: '颜色还不符合要求。',
   待调整: '画面还需要调整。',
   不确定: '暂时无法从画面确认。',
+}
+export type Inspection =
+  | { request: string; method: 'control'; value: ControlQuery }
+  | { request: string; method: 'locate'; value: string }
+  | { request: string; method: 'reader' | 'review'; value: keyof typeof verdicts }
+
+const zones: Record<string, string> = {
+  tl: '左上方',
+  tc: '上方中间',
+  tr: '右上方',
+  ml: '左侧中间',
+  mc: '中间',
+  mr: '右侧中间',
+  bl: '左下方',
+  bc: '下方中间',
+  br: '右下方',
+}
+function locationReport(value: string, count: number, allowPhoto: boolean) {
+  const codes = value.split(',')
+  if (count < 1 || count > 3 || codes.length !== count) return
+  const parts: string[] = []
+  for (const code of codes) {
+    const ordinal = count === 1 ? '' : '第' + (parts.length + 1) + '项，'
+    if (Object.hasOwn(zones, code)) parts.push(ordinal + '从系统控件定位到窗口' + zones[code] + '。')
+    else if (code === 'found') parts.push(ordinal + '找到了控件，位置未确定。')
+    else if (code === 'missing') parts.push(ordinal + '暂时没有找到目标。')
+    else if (code === 'ambiguous') parts.push(ordinal + '有多个匹配，无法确定位置。')
+    else if (allowPhoto && code === 'unavailable') parts.push(ordinal + '本机文字识别不可用，未改用云端。')
+    else if (allowPhoto && code.startsWith('ocr-') && Object.hasOwn(zones, code.slice(4)))
+      parts.push(ordinal + '本机识别到文字在窗口' + zones[code.slice(4)] + '，未确认可点击。')
+    else return
+  }
+  return parts.join('')
+}
+
+// Never read the conclusion from a free-form message. Only a bounded
+// local control check or an independent reader's validated label can speak.
+export function inspectionText(result: Inspection, control?: ControlQuery) {
+  if (result.method === 'locate')
+    return locationReport(result.value, result.value.split(',').length, true) ?? reasons.unconfirmed
+  if (result.method === 'control') return '已从窗口控件确认有' + controlLabels[result.value] + '。'
+  const prefix = result.method === 'review' ? '当前 DSH 模型已复核。' : ''
+  if (control)
+    return (
+      prefix +
+      (result.value === '符合'
+        ? '从画面中看到了' + controlLabels[control] + '。'
+        : '暂时无法从画面确认是否有' + controlLabels[control] + '。')
+    )
+  return (prefix || '已检查指定窗口。') + verdicts[result.value]
+}
+
+function inspectionReport(result: unknown, id: string, content: unknown) {
+  const choice = inspectionChoice(id)
+  if (
+    !choice ||
+    !isRecord(result) ||
+    result.request !== id ||
+    typeof result.value !== 'string' ||
+    !Array.isArray(content) ||
+    content.length !== 1 ||
+    !isRecord(content[0]) ||
+    content[0].type !== 'text' ||
+    typeof content[0].text !== 'string'
+  )
+    return
+  const text = content[0].text
+  const target = sightRequest(text)
+  if (target?.kind !== 'window' || target.edit) return
+  const control = controlQuery(text, target)
+  if (result.method === 'locate') {
+    const items = locationQuery(text, target)
+    if (items)
+      return locationReport(
+        result.value,
+        items.length,
+        choice !== 'controls' && (!watching(text) || choice === 'ocr'),
+      )
+    return
+  }
+  if (result.method === 'control' && control && result.value === control)
+    return inspectionText({ request: id, method: 'control', value: control })
+  if (
+    (result.method === 'reader' || (result.method === 'review' && modelKey(choice))) &&
+    choice !== 'controls' &&
+    choice !== 'ocr' &&
+    !watching(text) &&
+    Object.hasOwn(verdicts, result.value)
+  )
+    return inspectionText(
+      { request: id, method: result.method, value: result.value as keyof typeof verdicts },
+      control,
+    )
 }
 export type ViewPhase =
   | 'original'
@@ -121,6 +237,7 @@ export function visionSummary(
   done: boolean,
 ): string | undefined {
   let photo: { phase: ViewPhase; image: boolean; id?: unknown; laterChange: boolean } | undefined
+  let check: { result: unknown; invalid: boolean } | undefined
   let review: Record<string, unknown> | undefined
   let before: Record<string, unknown> | undefined
   let received = false,
@@ -142,6 +259,13 @@ export function visionSummary(
       const phase = data.source.phase
       const pictures = Array.isArray(data.content) ? data.content.filter(imageBlock) : []
       const id = pictures.length === 1 ? pictures[0].attachment.attachmentId : undefined
+      if (phase === 'inspection') {
+        check = {
+          result: data.source.inspection,
+          invalid: !!check || !!photo || newWrite || pictures.length !== 0,
+        }
+        continue
+      }
       if (phase === 'original') original = id
       if (phase === 'before' && review) {
         if (!id || id === photo?.id || before || !applied) mismatch = true
@@ -199,6 +323,10 @@ export function visionSummary(
     }
     const input = inputOf(e)
     if (!input) continue
+    if (check) {
+      if (check.invalid || photo || input.kind !== 'user' || !input.rpcId) return blocked
+      return inspectionReport(check.result, input.rpcId, data.content) ?? blocked
+    }
     if (!photo) return input.kind !== 'invalid' && visionId(input.rpcId) ? blocked : undefined
     if (photo.phase === 'after') {
       // Only the same command, an acknowledged CUA operation and a newer
@@ -243,6 +371,7 @@ export function visionSummary(
     }
     break
   }
+  if (check) return blocked
   if (photo?.phase === 'revised') return reasons.noRevision
   if (photo?.phase === 'after' || (photo?.phase === 'look' && photo.laterChange)) return reasons.unconfirmed
   if (photo) return fixed(report, photo.phase, photo.phase === 'art' ? toolImage : photo.image, done)

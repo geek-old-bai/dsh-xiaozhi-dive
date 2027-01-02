@@ -5,7 +5,16 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { isRecord } from '../tasks/voice-contract.ts'
 import { sightRequest, type WindowSight } from '../tasks/dsh/sight.ts'
-import { cameraProgram, decodePhoto, type Photo, type Capture } from './window-photo.ts'
+import { cameraProgram, decodePhoto, type Photo, type WindowCapture } from './window-photo.ts'
+import { controlQuery, type ControlQuery } from './window-control.ts'
+import { locationQuery, watching } from './control-request.ts'
+import { inspectLocations, type AttachmentReader } from './window-locations.ts'
+import { closeLocalOcr } from './local-ocr.ts'
+import { inspectionChoice } from './vision-choice.ts'
+import { resolveReader, type Catalog } from './vision-catalog.ts'
+import { readFrame, type ReaderService } from './vision-reader.ts'
+import type { VisionReviews } from './vision-review.ts'
+import { lastInput, localStream, type LoopRequest } from './desktop-plan.ts'
 import type { SessionEvent } from './api.ts'
 import type { PicturePin } from './picture.ts'
 import { bindPicture, canRead, readPicture, revisedPath, type PictureState } from './picture-host.ts'
@@ -15,6 +24,8 @@ import {
   reasons,
   verdictGuide,
   visionId,
+  inspectionText,
+  type Inspection,
   visualSource,
   type Observation,
   type ViewPhase,
@@ -33,7 +44,13 @@ export type Agent = {
 }
 type Message = {
   id?: string
-  source?: { kind?: string; rpcId?: string; phase?: ViewPhase; observation?: Observation }
+  source?: {
+    kind?: string
+    rpcId?: string
+    phase?: ViewPhase | 'inspection'
+    observation?: Observation
+    inspection?: Inspection
+  }
   content?: unknown
 }
 type Step = { agent: Agent; turn: number; step: number; messages: Message[]; signal: AbortSignal }
@@ -52,14 +69,16 @@ type Result = { isError: boolean; error?: unknown; content?: unknown; value?: un
 type Halt = 'unconfirmed' | 'expired' | 'denied' | 'changed' | 'timeout' | 'locked'
 type Pre = { kind: string; reason?: string }
 export type Services = {
+  get?(name: 'attachments'): AttachmentReader | undefined
   agents: { get(id: string): Agent | undefined }
-  llm: {
-    resolveModelInfo(
-      provider: string,
-      model: string,
-      signal: AbortSignal,
-    ): Promise<{ inputModalities?: readonly string[] }>
-  }
+  llm: Catalog &
+    ReaderService & {
+      resolveModelInfo(
+        provider: string,
+        model: string,
+        signal: AbortSignal,
+      ): Promise<{ inputModalities?: readonly string[] }>
+    }
   tools: {
     guard?(fn: (exec: Execution) => string | undefined): () => void
     execute(input: {
@@ -74,6 +93,10 @@ export type Services = {
   }
 }
 export type VisionServices = Services & {
+  on(
+    event: 'llm/stream',
+    callback: (request: LoopRequest, next: () => AsyncIterable<unknown>) => AsyncIterable<unknown>,
+  ): unknown
   on(
     event: 'agent/pre-step',
     cb: (step: Step, next: () => Promise<Gate>) => Promise<Gate>,
@@ -107,16 +130,37 @@ const checkModel = async (ctx: Services, agent: Agent, signal: AbortSignal) => {
 const same = (a?: Selection, b?: Selection) =>
   !!a && !!b && a.model === b.model && a.provider === b.provider
 
+// Discovery can involve a remote catalog. A stopped turn must not be kept
+// alive by a provider that ignores its AbortSignal.
+async function acceptsImage(llm: Services['llm'], route: Selection, cancel: AbortSignal) {
+  const signal = AbortSignal.any([cancel, AbortSignal.timeout(9000)])
+  if (signal.aborted) return false
+  const interrupted = Promise.withResolvers<false>()
+  const stop = () => interrupted.resolve(false)
+  signal.addEventListener('abort', stop, { once: true })
+  try {
+    const info = await Promise.race([
+      llm.resolveModelInfo(route.provider, route.model, signal),
+      interrupted.promise,
+    ])
+    return !signal.aborted && !!info && !!info.inputModalities?.includes('image')
+  } catch {
+    return false
+  } finally {
+    signal.removeEventListener('abort', stop)
+  }
+}
+
 function stale(state: State, agent: Agent): Halt | undefined {
   if (agent.session.id !== agent.id || !same(agent.model.current(), state.selection)) return 'changed'
   const now = Date.now()
   if (now < state.before.capturedAt || now > state.expires) return 'expired'
 }
 
-function decodeResult(result: unknown, pin?: string) {
+function decodeResult(result: unknown, pin?: string, control?: ControlQuery) {
   // DSH ToolFailure stores the native code in error.info.code. Older
   // providers put it directly on error. Keep all raw detail local.
-  if (!isRecord(result) || result.isError !== true) return decodePhoto(result, pin)
+  if (!isRecord(result) || result.isError !== true) return decodePhoto(result, pin, control)
   const error = result.error
   return decodePhoto({
     isError: true,
@@ -144,7 +188,8 @@ export async function screenshot(
   selection: Selection,
   signal: AbortSignal,
   pin?: string,
-): Promise<Capture> {
+  check?: { control: ControlQuery; allowPhoto: boolean },
+): Promise<WindowCapture> {
   const valid = () =>
     !signal.aborted &&
     agent.session.id === agent.id &&
@@ -154,11 +199,15 @@ export async function screenshot(
   try {
     const id = 'xiaozhi-dive-' + crypto.randomUUID()
     const args = {
-      code: cameraProgram(target, pin),
+      code: cameraProgram(target, pin, check),
       timeoutMs: 200000,
-      description: pin
-        ? 'XiaozhiDive 复核同一窗口的画面，仅截图。'
-        : 'XiaozhiDive 查看你指定的应用窗口，仅截图。',
+      description: check
+        ? check.allowPhoto
+          ? '只读检查指定窗口的控件，无法确认时再截图。'
+          : '只读检查指定窗口的控件，不截图。'
+        : pin
+          ? 'XiaozhiDive 复核同一窗口的画面，仅截图。'
+          : 'XiaozhiDive 查看你指定的应用窗口，仅截图。',
     }
     const batch = await ctx.tools.execute({
       agent,
@@ -167,7 +216,7 @@ export async function screenshot(
     })
     if (!valid()) return { ok: false, error: 'changed' }
     if (batch.results?.length !== 1 || batch.results[0].callId !== id) return { ok: false, error: 'empty' }
-    return decodeResult(batch.results[0].result, pin)
+    return decodeResult(batch.results[0].result, pin, check?.control)
   } catch {
     return { ok: false, error: 'unavailable' }
   }
@@ -261,6 +310,22 @@ function mutation(exec: Execution) {
 /** All state is scoped to the live Agent and turn. A fresh user input,
  * failed capture, model switch, interrupt or reload discards the pair. */
 export class VisionFlow {
+  readonly #reviews?: VisionReviews
+  constructor(reviews?: VisionReviews) {
+    this.#reviews = reviews
+  }
+  #answers = new WeakMap<
+    Agent,
+    {
+      turn: number
+      signal: AbortSignal
+      id: string
+      rpcId: string
+      text: string
+      reply: string
+      noticeId: string
+    }
+  >()
   #pictures = new WeakMap<Agent, PictureState>()
   #checking = new WeakMap<Agent, { turn: number; abort?: AbortController }>()
   #actions = new WeakMap<Execution, State>()
@@ -276,6 +341,7 @@ export class VisionFlow {
     this.#seen.set(agent, [...(this.#seen.get(agent) ?? []).slice(-15), id])
   }
   #close(agent: Agent) {
+    this.#answers.delete(agent)
     this.#pictures.delete(agent)
     this.#checking.get(agent)?.abort?.abort()
     this.#checking.delete(agent)
@@ -284,6 +350,7 @@ export class VisionFlow {
   }
   stop(agent: Agent, turn: number) {
     if (
+      this.#answers.get(agent)?.turn === turn ||
       this.#active.get(agent)?.turn === turn ||
       this.#readOnly.get(agent)?.turn === turn ||
       this.#pictures.get(agent)?.turn === turn ||
@@ -301,6 +368,7 @@ export class VisionFlow {
       !agent.inbox?.nextStep.some((row) => row.id === message.id)
     )
       return
+    this.#answers.delete(agent)
     const state = this.#active.get(agent)
     if (state) state.pending = 'unconfirmed'
     const check = this.#checking.get(agent)
@@ -444,6 +512,173 @@ export class VisionFlow {
       if (this.#checking.get(agent) === lease) this.#checking.delete(agent)
     }
   }
+  // A single, independent read can finish inside the normal DSH turn
+  // without a second model reading the entire conversation. Never replace
+  // auxiliary calls or an ongoing task with an inserted inspection.
+  stream(ctx: Services, request: LoopRequest, next: () => AsyncIterable<unknown>) {
+    if (
+      !request.sessionId ||
+      request.purpose !== undefined ||
+      !Object.isFrozen(request) ||
+      !Array.isArray(request.messages)
+    )
+      return next()
+    const agent = ctx.agents.get(request.sessionId)
+    const reply = agent && this.#answers.get(agent)
+    if (
+      !agent ||
+      !reply ||
+      agent.id !== request.sessionId ||
+      agent.session.id !== agent.id ||
+      reply.signal.aborted ||
+      request.signal !== reply.signal ||
+      !lastInput(request.messages, reply) ||
+      !request.messages.some(
+        (m) =>
+          isRecord(m) && m.id === reply.noticeId && isRecord(m.source) && m.source.kind === visualSource,
+      )
+    )
+      return next()
+    return localStream(reply.reply)
+  }
+  async #inspect(
+    ctx: Services,
+    step: Step,
+    lifetime: AbortSignal,
+    choice: string,
+    target: WindowSight,
+    request: string,
+    text: string,
+  ) {
+    const { agent, turn } = step
+    const abort = new AbortController()
+    const lease = { turn, abort }
+    this.#checking.set(agent, lease)
+    const signal = AbortSignal.any([step.signal, lifetime, abort.signal])
+    const control = controlQuery(text, target)
+    const selection = agent.model.current()
+    const selected = selection && { provider: selection.provider, model: selection.model }
+    const permit = this.#reviews?.take(request, agent, text)
+    const current = () =>
+      !signal.aborted &&
+      this.#checking.get(agent) === lease &&
+      ctx.agents.get(agent.id) === agent &&
+      agent.session.id === agent.id &&
+      same(selected, agent.model.current())
+    const conclude = (inspection: Inspection) => {
+      const reply = inspectionText(inspection, control)
+      const message = {
+        role: 'user',
+        id: crypto.randomUUID(),
+        source: {
+          kind: visualSource,
+          form: 'notice',
+          summary: reply,
+          phase: 'inspection' as const,
+          inspection,
+        },
+        content: [
+          { type: 'text', text: reply + ' 本次仅检查指定窗口。请直接告知用户结论，不要继续操作。' },
+        ],
+      }
+      return { reply, message }
+    }
+    const fail = (why: keyof typeof reasons) =>
+      signal.aborted || this.#checking.get(agent) !== lease
+        ? undefined
+        : { reply: reasons[why], message: notice(why) }
+    const route = async () => {
+      if (choice === 'controls' || (!ctx.llm.prepareCall && !ctx.llm.stream)) return
+      const found = choice === 'auto' ? selected : await resolveReader(ctx.llm, choice, signal)
+      if (!found || !current()) return
+      if ((await acceptsImage(ctx.llm, found, signal)) && current()) return found
+    }
+    try {
+      if (!selected || !current()) return fail('changed')
+      const watch = watching(text)
+      const items = !control || choice === 'ocr' || watch ? locationQuery(text, target) : undefined
+      if (items) {
+        const got = await inspectLocations({
+          ctx,
+          agent,
+          target,
+          items,
+          signal,
+          current,
+          watch,
+          allowPhoto: choice === 'ocr' || (!watch && choice !== 'controls'),
+        })
+        if (!current()) return fail('changed')
+        if (!got.ok) return fail(got.error === 'model' ? 'readerHost' : got.error)
+        return conclude({ request, method: 'locate', value: got.value })
+      }
+      if (choice === 'ocr' || watch) return fail('ocrOnly')
+      if (choice === 'controls' && !control) return fail('controlsOnly')
+      // A control hit never needs the model catalog, a screenshot or a model call.
+      const model = control ? undefined : await route()
+      if (!current()) return fail('changed')
+      if (!control && !model) return fail('readerMissing')
+      const got = await screenshot(
+        ctx,
+        agent,
+        target,
+        selected,
+        signal,
+        undefined,
+        control ? { control, allowPhoto: choice !== 'controls' } : undefined,
+      )
+      if (!current()) return fail('changed')
+      if (!got.ok)
+        return fail(
+          got.error === 'model' ? (choice === 'controls' ? 'controlsOnly' : 'readerHost') : got.error,
+        )
+      if ('control' in got) return conclude({ request, method: 'control', value: got.control })
+      if (choice === 'controls') return fail('controlsOnly')
+      const reader = model ?? (await route())
+      if (!current()) return fail('changed')
+      if (!reader) return fail('readerMissing')
+      // The title selects a window locally. Do not include it in the image request.
+      const question = target.title ? text.normalize('NFKC').replaceAll(target.title, '指定窗口') : text
+      let reviewed = false
+      const review = async () => {
+        if (!permit || permit.signal.aborted || !current() || same(reader, selected)) return
+        const reviewSignal = AbortSignal.any([signal, permit.signal])
+        const allowed = () => current() && !reviewSignal.aborted
+        if (!(await acceptsImage(ctx.llm, selected, reviewSignal)) || !allowed()) return
+        const result = await readFrame(
+          ctx.llm,
+          selected,
+          got.image,
+          question,
+          reviewSignal,
+          !!control,
+          allowed,
+        )
+        if (!allowed() || !result) return
+        reviewed = true
+        return result
+      }
+      const answer = await readFrame(
+        ctx.llm,
+        reader,
+        got.image,
+        question,
+        signal,
+        !!control,
+        current,
+        review,
+      )
+      if (!current()) return fail('changed')
+      return answer
+        ? conclude({ request, method: reviewed ? 'review' : 'reader', value: answer })
+        : fail('readerFailed')
+    } catch {
+      return fail('readerFailed')
+    } finally {
+      permit?.release()
+      if (this.#checking.get(agent) === lease) this.#checking.delete(agent)
+    }
+  }
   async accept(ctx: Services, step: Step, lifetime: AbortSignal): Promise<Message | undefined> {
     const { agent, turn, messages } = step
     if (!agent || !Array.isArray(messages) || !agent.session) return
@@ -458,6 +693,7 @@ export class VisionFlow {
     )
     const state = this.#active.get(agent)
     if (human.length || this.#pictures.get(agent)?.turn !== turn) this.#pictures.delete(agent)
+    if (human.length || this.#answers.get(agent)?.turn !== turn) this.#answers.delete(agent)
     if (human.length || this.#checking.get(agent)?.turn !== turn) {
       this.#checking.get(agent)?.abort?.abort()
       this.#checking.delete(agent)
@@ -492,6 +728,36 @@ export class VisionFlow {
       const request = sightRequest(message.content[0].text)
       if (!request) return
       this.#remember(agent, id)
+      const choice = inspectionChoice(id)
+      if (choice) {
+        if (request.kind !== 'window' || request.edit || human.length !== 1) {
+          readOnly()
+          return notice('target')
+        }
+        const text = message.content[0].text
+        const answer = await this.#inspect(ctx, step, lifetime, choice, request, id, text)
+        if (
+          !answer ||
+          lifetime.aborted ||
+          step.signal.aborted ||
+          ctx.agents.get(agent.id) !== agent ||
+          agent.session.id !== agent.id
+        )
+          return
+        readOnly()
+        if (step.step === 1 && message.id && answer.message.id) {
+          this.#answers.set(agent, {
+            turn,
+            signal: step.signal,
+            id: message.id,
+            rpcId: id,
+            text,
+            reply: answer.reply,
+            noticeId: answer.message.id,
+          })
+        }
+        return answer.message
+      }
       if (request.kind === 'target') {
         readOnly()
         return notice('target')
@@ -545,6 +811,7 @@ export class VisionFlow {
       issue = invalid()
       if (issue) return issue
       let got = await screenshot(ctx, agent, target, selected, signal, prior?.pin)
+      if ('control' in got) return fail('empty')
       if (signal.aborted) return
       issue = invalid()
       if (issue) return issue
@@ -556,6 +823,7 @@ export class VisionFlow {
         issue = invalid()
         if (issue) return issue
         got = await screenshot(ctx, agent, target, selected, signal, prior.pin)
+        if ('control' in got) return fail('empty')
         if (signal.aborted) return
         issue = invalid()
         if (issue) return issue
@@ -595,9 +863,11 @@ export class VisionFlow {
   }
 }
 
-export function installVision(scope: VisionServices, lifetime: AbortSignal) {
+export function installVision(scope: VisionServices, lifetime: AbortSignal, reviews?: VisionReviews) {
   if (typeof scope.on !== 'function' || typeof scope.tools.execute !== 'function') return
-  const flow = new VisionFlow()
+  const flow = new VisionFlow(reviews)
+  lifetime.addEventListener('abort', closeLocalOcr, { once: true })
+  scope.on('llm/stream', (request, next) => (lifetime.aborted ? next() : flow.stream(scope, request, next)))
   scope.on(
     'agent/pre-step',
     async (step, next) => {

@@ -69,7 +69,7 @@ test('XiaozhiDive keeps local-only intent, opt-outs and resets independent of th
 })
 
 test('the renamed scroll tool and archived scroll receipts both identify computer operations', () => {
-  for (const name of ['xiaozhi_dive_scroll', 'skydive_scroll']) {
+  for (const name of ['xiaozhi_dive_scroll', 'skydive_scroll', 'xiaozhi_dive_open_app']) {
     assert.ok(toolCall({ name, callId: 'one' }).computer)
   }
   assert.equal(toolCall({ name: 'another_scroll', callId: 'two' }).computer, false)

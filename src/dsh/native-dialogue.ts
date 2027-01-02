@@ -17,9 +17,10 @@ import {
   type SelectedPicture,
 } from './picture.ts'
 import { requestId, visualSource, visionSummary } from './vision-context.ts'
+import { registerReview } from './vision-choice.ts'
 import type { SessionApi, Reference, Binding } from './api.ts'
 import { assistantChunk, simpleQuestion, questionAnswer } from './dialogue.ts'
-import { assistantText, inputOf, toolCall, toolReceipt } from './session-events.ts'
+import { assistantText, inputOf, latestTurnNumber, toolCall, toolReceipt } from './session-events.ts'
 import { promptFacts } from './retry-context.ts'
 import { explicitHandoff, vetoAutomatic } from '../tasks/dsh/handoff.ts'
 import {
@@ -33,6 +34,7 @@ import {
 import type { Classify, RouteLabel, Classification, IntentInput, PendingIntent } from './intent-contract.ts'
 import {
   localIntent,
+  nonAction,
   classifyLocal,
   TopicMemory,
   asksForProgress,
@@ -42,7 +44,8 @@ import {
   stopQuestion,
 } from './intent-router.ts'
 import { traceRoute } from './route-stats.ts'
-import { desktopRequest, missingPage } from './desktop-request.ts'
+import { desktopRequest, missingPage, newDesktopId } from './desktop-request.ts'
+import { desktopLead } from './desktop-fragment.ts'
 import { isPageIntent } from './desktop-intent.ts'
 import { DesktopTimings } from './desktop-timings.ts'
 import { AnswerReader } from './reader.ts'
@@ -69,7 +72,7 @@ import { VoiceClauses, unfinishedClause } from './voice-clauses.ts'
 import type { Outcome, Action, Report } from '../tasks/mcp/contract.ts'
 import { isRecord } from '../tasks/voice-contract.ts'
 
-type TurnDecision = { raw: string; label?: RouteLabel; local?: boolean }
+type TurnDecision = { raw: string; label?: RouteLabel; local?: boolean; query?: Query }
 type DeferredSpeech = {
   revision: number
   until: number
@@ -118,6 +121,7 @@ export class NativeDialogue {
   #stopping = false
   #taskRevision = 0
   #spokenRevision = 0
+  #pageEpochAtStart = -1
   #contextUntil = 0
   #topics = new TopicMemory()
   #routeEpoch = 0
@@ -162,7 +166,9 @@ export class NativeDialogue {
   #timings = new DesktopTimings()
   #pageTurn = false
   #pageUntil = 0
-  #computerCalls = new Set<string>()
+  #computerCalls = new Map<string, unknown>()
+  #hostTurn?: number
+  #computerTurnClosed = false
   #computer?: 'expected' | 'working' | 'returned' | 'failed'
   constructor(api: SessionApi, id: string, reader: AnswerReader | undefined, hooks: Hooks) {
     this.#api = api
@@ -214,6 +220,7 @@ export class NativeDialogue {
       }
       const { entries } = binding.eventSource.getSnapshot()
       this.#outcome = lastTurn(entries).outcome
+      this.#hostTurn = latestTurnNumber(entries)
       for (const item of entries) {
         if (item.type === 'event') {
           this.#seen = Math.max(this.#seen, item.event.seq)
@@ -273,7 +280,7 @@ export class NativeDialogue {
   }
   begin(fragment?: string) {
     // If speech resumed before the previous STT settled, only its unsubmitted
-    // drawing lead can cross this boundary, never a complete instruction.
+    // incomplete request can cross this boundary, never a complete instruction.
     if (
       fragment &&
       this.#routed !== this.#utterance &&
@@ -308,6 +315,12 @@ export class NativeDialogue {
     this.#clauses.begin(this.#utterance, this.#taskRevision)
     this.#deferred = undefined
     this.#spokenRevision = this.#taskRevision
+    // An already observed page can outlive a normal turn/end during speech.
+    // A new input, a different turn or a failed turn invalidates this epoch.
+    this.#pageEpochAtStart =
+      this.#pageTurn && this.#computer === 'returned' && this.#pageUntil > Date.now()
+        ? this.#routeEpoch
+        : -1
     this.#wasRunning = !!this.#binding?.session.getSnapshot().running || this.#outstanding.size > 0
     this.#target = this.#pending()
     this.#at = this.#turn
@@ -315,6 +328,10 @@ export class NativeDialogue {
   revokeVoice() {
     this.#pageUntil = 0
     this.#pageTurn = false
+    this.#pageEpochAtStart = -1
+    // Keep tracking queued computer work without inheriting its page on
+    // a new voice link if the host claims it after we have disconnected.
+    for (const id of this.#browserRequests.keys()) this.#browserRequests.set(id, 'app')
     this.abandonResult()
     this.#utterance++
     this.#at = -1
@@ -397,8 +414,22 @@ export class NativeDialogue {
       if (row.type !== 'event' || seq <= this.#seen) continue
       this.#seen = seq
       if (!isRecord(data)) continue
+      if (type === 'turn/start') {
+        if (typeof data.turn === 'number' && this.#hostTurn !== undefined && data.turn <= this.#hostTurn)
+          continue
+        this.#hostTurn = typeof data.turn === 'number' ? data.turn : undefined
+      } else if (
+        (type === 'turn/end' || type === 'tool/call' || type === 'tool/result') &&
+        this.#hostTurn !== undefined &&
+        data.turn !== this.#hostTurn
+      )
+        continue
       if (type === 'assistant/message' || type === 'turn/end') changed = true
       const input = inputOf(row.event)
+      // Replay or a delayed tool stream after turn/end must not renew page
+      // evidence or restart the call's foreground-operation protection.
+      if (input || type === 'turn/start') this.#computerTurnClosed = false
+      if (type === 'turn/end') this.#computerTurnClosed = true
       if (input || type === 'turn/start' || type === 'turn/end') {
         stateChanged = true
         this.#taskRevision++
@@ -465,7 +496,11 @@ export class NativeDialogue {
       ) {
         const visual = visionSummary(view.entries, '', false)
         if (visual) this.#hooks.note(visual)
-      } else if (type === 'tool/call' && (this.#ownContext || this.#hooks.computer)) {
+      } else if (
+        type === 'tool/call' &&
+        !this.#computerTurnClosed &&
+        (this.#ownContext || this.#hooks.computer)
+      ) {
         const { id, computer } = toolCall(data)
         if (computer) {
           if (!id || this.#computerCalls.has(id)) {
@@ -473,7 +508,7 @@ export class NativeDialogue {
             this.#hooks.computer?.('revoke')
             continue
           }
-          this.#computerCalls.add(id)
+          this.#computerCalls.set(id, data.step)
           this.#timings.tool()
           // A fresh native turn can move the foreground too. It grants
           // no right to read out another author's text or results.
@@ -482,9 +517,13 @@ export class NativeDialogue {
           if (this.#computer !== 'failed') this.#computer = 'working'
           this.#hooks.note('DSH 正在操作电脑，如有授权请求请在会话中处理。')
         }
-      } else if (type === 'tool/result' && (this.#ownContext || this.#hooks.computer)) {
+      } else if (
+        type === 'tool/result' &&
+        !this.#computerTurnClosed &&
+        (this.#ownContext || this.#hooks.computer)
+      ) {
         const { id, failed } = toolReceipt(data)
-        if (!id || !this.#computerCalls.delete(id)) continue
+        if (!id || this.#computerCalls.get(id) !== data.step || !this.#computerCalls.delete(id)) continue
         this.#timings.returned(!failed)
         if (failed) this.#hooks.computer?.('revoke')
         if (!this.#ownContext) continue
@@ -501,8 +540,9 @@ export class NativeDialogue {
       } else if (type === 'assistant/message') {
         if (this.#reading) this.#reader?.accept(assistantText(data), true)
         this.#text = this.#attempt = ''
-      } else if (type === 'turn/end' && isRecord(data.reason)) {
-        if (data.reason.kind === 'completed') {
+      } else if (type === 'turn/end') {
+        const reason = isRecord(data.reason) ? data.reason.kind : undefined
+        if (reason === 'completed') {
           this.#hooks.computer?.(
             this.#computerCalls.size || this.#computer === 'working' || this.#computer === 'failed'
               ? 'revoke'
@@ -514,6 +554,13 @@ export class NativeDialogue {
               : this.#computer === 'expected' || this.#computer === 'working'
                 ? 'unavailable'
                 : 'complete'
+          // A delayed result cannot turn an incomplete turn into browser
+          // evidence. A completed, matched page keeps its original expiry.
+          this.#computerCalls.clear()
+          if (this.#computer !== 'returned') {
+            this.#pageTurn = false
+            this.#pageUntil = 0
+          }
           this.#timings.finish(this.#outcome === 'complete' ? 'completed' : 'failed')
           const checked =
             this.#ownContext &&
@@ -532,12 +579,11 @@ export class NativeDialogue {
                     ? '本轮未收到电脑操作回执，请查看 DSH。'
                     : 'DSH 已完成本轮，可以继续补充。',
             )
-        }
-        if (['error', 'blocked', 'aborted'].includes(String(data.reason.kind))) {
-          this.#timings.finish(data.reason.kind === 'aborted' ? 'cancelled' : 'failed')
+        } else {
+          this.#timings.finish(reason === 'aborted' ? 'cancelled' : 'failed')
           this.#external()
-          this.#outcome = data.reason.kind === 'aborted' ? 'cancelled' : 'failed'
-          this.#hooks.note(data.reason.kind === 'aborted' ? '当前任务已停止。' : '本轮未完成，请查看会话。')
+          this.#outcome = reason === 'aborted' ? 'cancelled' : 'failed'
+          this.#hooks.note(reason === 'aborted' ? '当前任务已停止。' : '本轮未完成，请查看会话。')
         }
         this.#text = this.#attempt = ''
       }
@@ -1004,15 +1050,17 @@ export class NativeDialogue {
       if (action.name === 'dsh_cancel') return 'blocked'
       return sent ?? 'blocked'
     }
-    if (action.name === 'dsh_status') return this.status
-    const query = recallQuery(raw)
+    // A running previous task is not a receipt for this utterance. A
+    // mismatched tool cannot turn a conversation into an acknowledgement.
+    const query = this.#decision.query
+    if (action.name === 'dsh_status') return query === 'status' ? this.status : 'blocked'
     if (action.name === 'dsh_result') {
-      if (query !== 'result' && query !== 'history') return this.status
+      if (query !== 'result' && query !== 'history') return query === 'status' ? this.status : 'blocked'
       if (this.#lookup?.raw === raw && (this.#lookup.done || this.#lookup.request))
         return this.#reportResult(this.#binding, this.#lookup)
       return sent && sent !== 'complete' ? sent : 'blocked'
     }
-    if (query) return action.name === 'dsh_chat' || action.name === 'dsh_steer' ? this.status : 'blocked'
+    if (query) return 'blocked'
     const kind = callControl(raw).kind
     if (action.name === 'dsh_cancel') return kind === 'cancel' && sent ? sent : 'blocked'
     if ((action.name === 'dsh_chat' || action.name === 'dsh_steer') && kind === 'draft') {
@@ -1153,6 +1201,7 @@ export class NativeDialogue {
       : (recallQuery(raw) ?? (handoff?.kind === 'send' ? recallQuery(handoff.text) : undefined))
     if (query || c.kind === 'status' || c.kind === 'read') {
       const kind = query ?? 'status'
+      decision.query = kind
       trace('rule', kind)
       this.#topics.clear()
       const revision = this.#taskRevision
@@ -1194,7 +1243,11 @@ export class NativeDialogue {
         explicit: handoff?.kind === 'send',
         expired: () => {
           if (this.#decision === decision && this.#usable(binding) && !this.#pending())
-            this.#hooks.note('还没听到完整要求，请再说一遍，例如「画一只小熊」。')
+            this.#hooks.note(
+              desktopLead(fragment)
+                ? '还没听到要打开的应用或搜索内容，请把要求再说一遍。'
+                : '还没听到完整要求，请再说一遍，例如「画一只小熊」。',
+            )
         },
       })
       this.#hooks.note('还在听，接着说就好。暂未提交。')
@@ -1231,11 +1284,14 @@ export class NativeDialogue {
       prior && prior.until > Date.now() && prior.turn + 1 === this.#utterance ? prior.incomplete : undefined
     // Only complete user commands may short-circuit the model. The live
     // binding, approvals and task revision are checked again by #deliver.
-    const desktop = !visual && !pending && desktopRequest(spoken)
-    if (desktop) {
+    // A complete named application or site starts a new request, even
+    // after an unrelated unanswered clarification. A relative move cannot.
+    const desktop = !visual && desktopRequest(spoken)
+    const inspection = visual?.kind === 'window' && !visual.edit && !pending
+    if (inspection || (desktop && (!pending || desktop.kind !== 'navigate'))) {
       this.#topics.clear()
       decision.local = true
-      const relative = desktop.kind === 'navigate'
+      const relative = desktop && desktop.kind === 'navigate'
       if (this.#target || this.#pending()) {
         trace('rule', 'unclear')
         this.#hooks.note('请先在 DSH 原会话中处理待确认的请求。')
@@ -1266,12 +1322,14 @@ export class NativeDialogue {
       this.#hooks.clarify?.(conflict)
       return 'clarify'
     }
-    const fast = canRoute
-      ? (localIntent(
-          input,
-          this.#contextUntil > Date.now() && this.#spokenRevision === this.#taskRevision,
-        ) ?? taskLaneIntent(input))
-      : undefined
+    const fast =
+      nonAction(spoken) ??
+      (canRoute
+        ? (localIntent(
+            input,
+            this.#contextUntil > Date.now() && this.#spokenRevision === this.#taskRevision,
+          ) ?? taskLaneIntent(input))
+        : undefined)
     let result: Classification | undefined = fast?.value
     const revisionAtRoute = this.#taskRevision
     const epochAtRoute = this.#routeEpoch
@@ -1315,6 +1373,7 @@ export class NativeDialogue {
     if (interpretation?.label === 'status') {
       record('status')
       decision.label = 'status'
+      decision.query = 'status'
       const status = await this.#query(raw, 'status', true)
       if (this.#decision === decision && this.#usable(binding)) {
         if (status === 'running' && revisionAtRoute === this.#taskRevision)
@@ -1614,7 +1673,7 @@ export class NativeDialogue {
         (!this.#pageTurn ||
           this.#pageUntil <= Date.now() ||
           this.#computer !== 'returned' ||
-          this.#spokenRevision !== this.#taskRevision ||
+          (this.#spokenRevision !== this.#taskRevision && this.#pageEpochAtStart !== this.#routeEpoch) ||
           this.#outstanding.size ||
           state.value.queue?.length ||
           (input?.next && active) ||
@@ -1627,11 +1686,19 @@ export class NativeDialogue {
       const correction = lookup || input || desktop ? undefined : modelTerm(c.text)
       const text = correction?.text ?? c.text
       const sight = lookup ? undefined : sightRequest(text)
-      const id = (this.#startRequest = lookup
+      const id = lookup
         ? crypto.randomUUID()
         : desktop && !sight
-          ? 'xz-desktop-' + crypto.randomUUID()
-          : requestId(text, picture?.pin))
+          ? newDesktopId()
+          : requestId(text, picture?.pin)
+      const review = registerReview(id, this.#id, text)
+      if (review) {
+        if (!(await review)) return note(changed)
+        if (!this.#usable(binding) || this.#utterance !== utterance) return 'blocked'
+        if (this.#turn !== this.#at || this.#target !== this.#pending() || revision !== this.#taskRevision)
+          return note(changed)
+      }
+      this.#startRequest = id
       submitted = id
       this.#outstanding.set(id, mode)
       if (mode === 'steer') this.#hooks.progress?.()

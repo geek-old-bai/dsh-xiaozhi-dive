@@ -4,7 +4,10 @@
 
 import { encode, tokens } from './semantic.ts'
 import { weights } from './semantic-weights.ts'
-import { vetoAutomatic } from '../tasks/dsh/handoff.ts'
+import { desktopDiscussion } from './desktop-intent.ts'
+import { isHandoffQuestion, vetoAutomatic } from '../tasks/dsh/handoff.ts'
+import { speechBody } from '../tasks/dsh/current-task.ts'
+import { drawingRequest, drawingSubject } from '../tasks/dsh/drawing-request.ts'
 import { taskControl, uncertainControl } from '../tasks/dsh/task-control.ts'
 import { safeInput, type IntentInput, type Meaning } from './intent-contract.ts'
 
@@ -45,6 +48,99 @@ const chat: Meaning = {
   missing: 'none',
 }
 const uncertain: Meaning = { ...chat, label: 'unclear', missing: 'intent' }
+
+// An unanswered choice must not fall through to a drawing or website
+// heuristic when the classifier is unavailable.
+export function nonAction(speech: string): Hit | undefined {
+  if (isHandoffQuestion(speech) || desktopDiscussion(speech)) return { layer: 'rule', value: chat }
+  // Keep the original question marks and ability verbs. The older fallback
+  // normalizes both away and could otherwise submit a capability question.
+  if (
+    /^(?:(?:你好小智|小智|帮我|麻烦你|请你|请)[，,、 ]*)*(?:打开|启动|访问|切换到|切到)[^，,。?？]{1,24}[?？]$/u.test(
+      speech.trim(),
+    )
+  )
+    return { layer: 'rule', value: uncertain }
+  if (/(?:画|绘制|打开|启动|搜索|改成|换成).{1,24}(?:还是|或者|二选一)/u.test(speech))
+    return { layer: 'rule', value: { ...uncertain, missing: 'target' } }
+}
+
+// A whole, affirmative command with both slots present does not need the
+// model to repeat it. Feed the same evidence checker as model decisions.
+function concreteWork(input: IntentInput, fresh: boolean): Hit | undefined {
+  const { speech, brief } = input
+  if (
+    speech.length > 80 ||
+    /[?？“”"'‘’「」『』]|假如|如果|比如|或者|还是|要不|也许|打算|以后|已经|怎么|是否|能否|好不好|想问|觉得|他说|她说|听说|审批|授权|允许|确认|取消|停止|登录|发送|上传|删除|脚本|命令/u.test(
+      speech,
+    )
+  )
+    return
+  const text = speechBody(speech).replace(/吧$/u, '')
+  const match = (
+    label: 'task' | 'edit',
+    target: 'new' | 'session' | 'current',
+    action: string,
+    detail: string,
+  ): Hit | undefined => {
+    if (!action || !detail || !speech.includes(action) || !speech.includes(detail)) return
+    return {
+      layer: label === 'task' ? 'rule' : 'context',
+      value: { ...chat, label, target, action, detail },
+    }
+  }
+  const drawing = drawingRequest(speech)
+  if (
+    drawing?.kind === 'request' &&
+    /^(?:我想要|我要|我想|要|我需要|再)?(?:绘制|画)(?:一|个|只|张|幅|辆)/u.test(text)
+  ) {
+    const action = text.includes('绘制') ? '绘制' : '画'
+    return match('task', 'new', action, drawing.subject)
+  }
+  const creation =
+    /^(创建|新建|制作|生成|设计|做)(?:[一两二1-2]?[个辆幅张份款座])?((?:3 *D|三维|三 *D|SVG|矢量|立体)? *(?:小车|小汽车|汽车|车模|模型|图标|海报|网页|网站|游戏|卡片|动画)(?:模型|图片|插画)?)$/iu.exec(
+      text,
+    )
+  if (creation) return match('task', 'new', creation[1], creation[2].trim())
+  if (brief.state === 'empty' || brief.state === 'unavailable') return
+  // An explicitly named project edit can follow a stopped turn. Never
+  // attach it to a guessed file or resume the stopped instruction.
+  const project =
+    /^(?:来)?把(?:当前|这个)(?:的)?项目(?:给)?改(?:一下|了)[,、 ]*把([\p{L}\p{N} ]{1,16}?)(?:给)?改(?:一下|了)$/u.exec(
+      text,
+    )
+  if (project) return match('edit', 'session', '改', project[1])
+  if (
+    !brief.task ||
+    !/画|图|设计|模型|海报|卡片|作品|绘制|配色|SVG|3D/iu.test(brief.task + (brief.work ?? ''))
+  )
+    return
+  // A named subject can refer to a completed drawing even after reconnect.
+  // A pronoun only binds to an active, fresh conversational subject.
+  const named = (subject: string) => {
+    if (/^(?:它|它的|这个|这只)$/u.test(subject)) return fresh
+    const name = subject.replace(/^(?:刚才的|这个|这只|这辆|这张)/u, '')
+    return !!name && !!brief.task?.includes(name)
+  }
+  const color =
+    /^(?:把|将)?([\p{L}\p{N} ]{1,18}?)(改成|换成|改为|换为|涂成|调成)((?:浅|深|淡|亮|天|草|粉|橘|湖|墨)?[红橙黄绿青蓝紫黑白灰粉棕]色)$/u.exec(
+      text,
+    )
+  if (color && (named(color[1]) || /^(?:背景|底色|车身|外套|衣服|杯身|边框|轮廓)$/u.test(color[1])))
+    return match('edit', 'current', color[2], color[3])
+  const add =
+    /^(?:给|在)(?:刚才的|这只|这个)?([\p{L}\p{N}]{1,12}?)(?:画里|图里|里面|上面|上|里)?(?:再)?(加上|加|添加|画上|穿上|戴上)([\p{L}\p{N} ]{1,20})$/u.exec(
+      text,
+    )
+  if (
+    add &&
+    named(add[1]) &&
+    drawingSubject(add[3]) &&
+    !/^(?:一?[个只颗件位条张朵]?)(?:元素|东西|内容|什么|一点)?$/u.test(add[3]) &&
+    !/不|没|别|说|提醒|许可|权限|然后|并且|文件|完了/u.test(add[3])
+  )
+    return match('edit', 'current', add[2], add[3])
+}
 
 export function classifyLocal(text: string) {
   const { topic, coverage, margin, confidence } = encode(weights, tokens(text))
@@ -122,6 +218,8 @@ export function localIntent(input: IntentInput, fresh: boolean): Hit | undefined
   )
     return { layer: 'rule', value: chat }
   if (pending || vetoAutomatic(speech)) return
+  const command = concreteWork(input, fresh)
+  if (command) return command
   if (/^(?:你好|早上好|晚上好|晚安|谢谢你|谢谢|多谢|辛苦了|拜拜|再见)(?:呀|啊|啦|哦)?$/u.test(text))
     return { layer: 'rule', value: chat }
   if (

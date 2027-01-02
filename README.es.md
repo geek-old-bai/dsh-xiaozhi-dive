@@ -11,14 +11,14 @@
 </p>
 
 <p align="center">
-  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.10</code> · TypeScript · <a href="LICENSE">MIT</a>
+  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.11</code> · TypeScript · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
   <a href="#install">Instalación</a> · <a href="#usage">Primera tarea</a> · <a href="#settings">Ajustes</a> · <a href="#privacy">Privacidad</a> · <a href="#development">Desarrollo</a>
 </p>
 
-XiaozhiDive es un complemento de terceros desarrollado de forma independiente por geek-old-bai. Es compatible con el protocolo de comunicación de XiaoZhi AI. El proyecto no tiene vínculos con XiaoZhi AI ni con OpenAI y no cuenta con el respaldo de ninguna de las dos entidades.
+XiaozhiDive es un complemento independiente de DSH creado por [geek-old-bai](https://github.com/geek-old-bai). Añade el **Asistente DSH** al cliente Xiaozhi para que puedas ajustar tus tareas durante una llamada.
 
 > **¿Por dónde empiezo?** Abre **Cliente Xiaozhi → Asistente DSH** en la barra lateral para elegir una conversación. Si ya estás en el chat que buscas, pulsa **Llamar a Xiaozhi** junto al cuadro de mensaje. Usa una sola llamada a la vez.
 
@@ -28,7 +28,7 @@ XiaozhiDive sigue el tema de DSH y amplía el [cliente Xiaozhi](https://github.c
 
 ## Instalación
 
-**XiaozhiDive 0.1.10 se instala como complemento independiente desde Git.** Utiliza el cliente Xiaozhi del mismo perfil de DSH. Esta versión está disponible en GitHub y aún no se ha publicado en npm.
+**XiaozhiDive 0.1.11 se instala como complemento independiente desde Git.** Utiliza el cliente Xiaozhi del mismo perfil de DSH. Esta versión está disponible en GitHub y aún no se ha publicado en npm.
 
 ### DSH de escritorio
 
@@ -93,20 +93,49 @@ La interfaz sigue el idioma de DSH. Estos ejemplos usan los comandos en chino qu
 
 ## Ajustes
 
-Los cuatro controles de **Ajustes de DSH → XiaozhiDive** están activados de forma predeterminada. Las ventanas que comparten el almacenamiento local sincronizan los cambios.
+Los cinco controles de **Ajustes de DSH → XiaozhiDive** están activados de forma predeterminada. Las ventanas que comparten el almacenamiento local sincronizan los cambios.
 
 | Control | Al desactivarlo |
 | --- | --- |
-| Barra lateral | Oculta el icono y conserva el panel abierto, el borrador y la llamada. Puedes abrir el panel desde **Ajustes → Cliente Xiaozhi**. |
-| Botón de llamada | Oculta el acceso cuando no hay llamada. Durante la llamada puedes seguir colgando. |
-| Robot flotante | Oculta el robot y conserva un control compacto para las llamadas en segundo plano. |
-| Informes del cliente | Detiene la lectura automática y vacía la cola de avisos. Puedes seguir preguntando por el progreso de la tarea vinculada. Al reactivarlo se aplicará a la próxima llamada. |
+| Mostrar Xiaozhi en la barra lateral | Oculta el icono y conserva el panel abierto, el borrador y la llamada. Puedes abrir el panel desde **Ajustes → Cliente Xiaozhi**. |
+| Mostrar el botón de llamada de Xiaozhi en el cuadro de mensaje | Oculta el acceso cuando no hay llamada. Durante la llamada puedes seguir colgando. |
+| Mostrar el robot flotante | Oculta el robot y conserva un control compacto para las llamadas en segundo plano. |
+| Usar los informes de tareas del cliente | Detiene la lectura automática y vacía la cola de avisos. Puedes seguir preguntando por el progreso de la tarea vinculada. Al reactivarlo se aplicará a la próxima llamada. |
+| Preferir acciones rápidas en el equipo | El modelo de DSH planifica las acciones como de costumbre. Los permisos de las aplicaciones se mantienen. |
 
 XiaozhiDive conserva las preferencias del cliente. Al desactivar XiaozhiDive se desvincula la conversación y el cliente recupera su interfaz habitual si sigue activo.
 
+### Reconocimiento de ventanas
+
+Este ajuste solo se aplica a las consultas de la ventana indicada. No afecta al dibujo, la edición, las tareas web ni las comparaciones con la imagen original.
+
+1. **Comprobar los controles.** Di «看看 Chrome 窗口里有没有下一页按钮» para comprobar si hay un botón de página siguiente en Chrome. Dive también reconoce el botón de guardar y el cuadro de búsqueda. El ajuste predeterminado es **Solo controles, sin capturas**. Se conserva la selección guardada.
+2. **Usar el modelo preferido cuando haga falta.** Pulsa **Cargar modelos de visión** y elige un modelo configurado en DSH. Para el reconocimiento local, comprueba que el servicio se ejecuta en este equipo. La lista no indica dónde se ejecuta. Dive solo solicita una captura si los controles no bastan o si la pregunta requiere una imagen.
+3. **Solicitar una segunda comprobación opcional.** En **Si el modelo preferido tiene dudas**, selecciona **Revisar con el modelo de visión actual de DSH**. Solo si el modelo preferido indica expresamente que no puede confirmar el resultado, Dive envía la misma captura y pregunta una sola vez al modelo de visión actual de DSH. Este modelo puede estar en la nube. La captura no se adjunta al chat.
+
+La opción predeterminada es **Usar solo el modelo preferido** y se restablece al cambiar de modelo. Se omite si se deniega el permiso, se agota el tiempo de espera, la respuesta no es válida o ambos modelos coinciden.
+
+También puedes elegir **Usar el modelo actual cuando sea necesario** de forma independiente o **Analizar la captura en el chat actual de DSH** para adjuntarla a la conversación.
+
+**Localizar controles por nombre.** Usa órdenes de voz en chino para localizar hasta 3 controles a la vez. El modo predeterminado no hace capturas.
+
+- «定位记事本窗口里的查找按钮» pregunta dónde está el botón Buscar en el Bloc de notas.
+- «持续观察 Chrome 窗口里的下一页按钮是否出现» pide comprobar si aparece el botón Página siguiente en Chrome. Solo si lo pides expresamente, Dive repite la comprobación hasta un total de 3 veces a intervalos de 500 ms. Se detiene si no puede confirmar que sigue en la misma ventana.
+
+Con **Controles y OCR local si hace falta**, Dive solo captura la ventana autorizada en DSH si no encuentra un control o desconoce su posición. Usa el reconocimiento de texto de Windows o macOS. Solo este modo permite capturas durante las comprobaciones repetidas. Dive no envía la imagen automáticamente a ningún modelo. Conserva en caché la referencia a la imagen y las posiciones durante un máximo de 8 segundos dentro de la tarea. DSH puede conservar las capturas adjuntas.
+
 ## Acciones de escritorio y tiempos
 
-Las órdenes claras, como «Open Paint», omiten la clasificación con el modelo. Las tareas independientes esperan en la cola. DSH gestiona la ejecución y los permisos. Tras recibir un resultado del navegador, puedes decir «Scroll down» en la misma llamada durante 90 segundos. En Windows, DSH puede desplazar una vez un documento identificado sin ambigüedad y comprobar el cambio.
+**Preferir acciones rápidas en el equipo** está activado de forma predeterminada. En sistemas compatibles, XiaozhiDive puede elegir los pasos en el equipo para abrir la Calculadora y algunas otras aplicaciones del sistema. Para tareas web, puede cargar de antemano las reglas de DSH para controlar el equipo. El modelo de DSH sigue planificando la navegación y otras acciones complejas. DSH gestiona los permisos y la ejecución de las herramientas en ambos modos.
+
+**Acciones rápidas con órdenes de voz en chino**
+
+- «在记事本窗口点击查找按钮» pide hacer clic en Buscar en el Bloc de notas. En macOS el modo rápido solo permite pulsar botones y enlaces.
+- «在 Chrome 窗口向下滚动两次，然后点击下一页按钮» pide bajar dos veces en Chrome y pulsar Página siguiente. En un navegador de Windows se admiten hasta 3 desplazamientos seguidos de 1 clic por solicitud.
+
+El clic rápido requiere un único control habilitado que coincida y figure en la lista de permitidos. Dive nunca hace clic en coordenadas de OCR. El informe distingue entre el envío de la acción y la detección de un cambio en pantalla.
+
+Las órdenes claras, como «Open Paint», omiten la clasificación con el modelo. Las tareas independientes esperan en la cola. Tras recibir un resultado del navegador, puedes decir «Scroll down» en la misma llamada durante 90 segundos. En Windows, DSH puede desplazar una vez un documento identificado sin ambigüedad y comprobar el cambio.
 
 En los ajustes de XiaozhiDive puedes consultar la mediana y el P95 o borrar los datos. Solo se guardan en el equipo las duraciones y los indicadores de resultado de las últimas 50 muestras. La ejecución incluye la espera de tu respuesta y excluye la cola.
 
@@ -116,7 +145,8 @@ En los ajustes de XiaozhiDive puedes consultar la mediana y el P95 o borrar los 
 
 - La llamada envía el audio al servicio Xiaozhi elegido. Al vincular una conversación, su modelo puede recibir nuevas transcripciones y resúmenes filtrados, incluso si se ejecuta en la nube. DSH guarda los mensajes enviados.
 - La herramienta de solo lectura `dsh_task_report` puede incluir conversaciones en segundo plano. En llamadas oficiales, el cliente lee los resúmenes localmente de forma predeterminada. Un servidor propio podría guardar los resúmenes enviados para su lectura.
-- DSH gestiona el acceso a las aplicaciones. Las capturas de una ventana autorizada pueden llegar al modelo de visión elegido. XiaozhiDive devuelve a Xiaozhi una conclusión en texto. Si cambia la ventana o la imagen no permite confirmar el cambio, comprueba el resultado en DSH.
+- La consulta independiente envía la captura y la pregunta actual al proveedor elegido, que puede estar en la nube. Omite el historial del chat y solo admite conclusiones predefinidas. Xiaozhi recibe una conclusión en texto.
+- DSH gestiona el acceso a las aplicaciones y puede conservar las capturas adjuntas y los registros de herramientas. Si el modelo principal solo admite texto, DSH puede impedir la captura aunque elijas otro modelo de visión. Si cambia la ventana o la imagen no permite confirmar el cambio, comprueba el resultado en DSH.
 - Si activas la reconexión al recibir informes, un informe nuevo puede volver a activar el micrófono tras un corte o un tiempo de espera por inactividad. Cuelga manualmente para mantener la desconexión.
 
 <a id="development"></a>

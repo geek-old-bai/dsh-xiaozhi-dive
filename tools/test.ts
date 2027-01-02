@@ -51,7 +51,7 @@ assert.ok(pkg.files.includes('docs/assets/xiaozhi-dive-overview.svg'))
 for (const file of pkg.files.filter((f: string) => f.startsWith('README'))) {
   const doc = readFileSync(join(root, file), 'utf8')
   assert.ok(doc.includes('XiaozhiDive') && doc.includes(pkg.name), file)
-  assert.ok(doc.includes(pkg.homepage) && doc.includes('OpenAI'), file)
+  assert.ok(doc.includes(`[${pkg.author}](https://github.com/${pkg.author})`), file)
   assert.ok(doc.includes(pkg.version) && doc.includes(pkg.homepage + '.git'), file)
   assert.ok(doc.includes(manifest(root).xiaozhiClientSource.slice(4)), file)
 }
