@@ -6,9 +6,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { desktopCaption } from '../src/dsh/desktop-fragment.ts'
 import { desktopRequest } from '../src/dsh/desktop-request.ts'
+import { siteRequest } from '../src/dsh/site-request.ts'
 import { SidebarSpeech } from '../src/dsh/voice-clauses.ts'
 import { CallTurn } from '../src/tasks/device/call-turn.ts'
 import { previewRequest } from '../src/tasks/dsh/follow-up.ts'
+import { conversation } from './conversation-fixture.ts'
 
 function call() {
   const heard: string[] = []
@@ -177,7 +179,7 @@ for (const [parts, full] of [
       assert.deepEqual(heard, [])
       assert.deepEqual(sent, [])
     }
-    t.mock.timers.tick(150)
+    t.mock.timers.tick(680)
     await turn.drain()
     assert.deepEqual(heard, [full])
     assert.deepEqual(sent, [full])
@@ -192,6 +194,91 @@ for (const [parts, full] of [
     assert.deepEqual(sent, [full])
   })
 }
+
+for (const [prefix, delta, tail, expected] of [
+  ['打开百度', 230, '搜儿童ai课程', '儿童ai课程'],
+  ['打开百度。', 500, '打开百度，搜索儿童 AI 课程。', '儿童 AI 课程'],
+  ['打开百度', 350, '。搜儿童AI课程。', '儿童AI课程'],
+  ['打开百度搜儿童', 260, 'ai课程', '儿童ai课程'],
+  ['打开百度搜索儿童', 300, '打开百度搜索儿童 AI 课程。', '儿童 AI 课程'],
+  ['打开百度搜儿童ai', 280, '打开百度搜儿童 AI 课程。', '儿童 AI 课程'],
+  ['打开百度，搜儿童', 250, '打开百度搜儿童ai课程', '儿童ai课程'],
+  ['打开百度搜儿童ai课程', 220, '打开百度搜儿童AI课程。', '儿童AI课程'],
+] as const) {
+  test('双入口 · 同轮迟到的搜索词只提交一次 · ' + prefix + ' / ' + tail, async (t) => {
+    const { link, actions, say } = await conversation(false, async () => assert.fail('unexpected model'))
+    t.after(() => link.dispose())
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const { update, sent } = sidebar()
+    const replies: string[] = []
+    const turn = new CallTurn({
+      live: () => true,
+      waitForDecision: true,
+      caption() {},
+      heard: say,
+      report: (action, text, result) => link.report(action, text, result),
+      async reply(_, status) {
+        replies.push(status)
+        return true
+      },
+      interrupted() {},
+    })
+    turn.tool(1, { name: 'dsh_route', value: '' })
+    turn.finish()
+    turn.caption(prefix)
+    update('waiting', prefix)
+    t.mock.timers.tick(delta)
+    await Promise.resolve()
+    assert.deepEqual(actions, [])
+    assert.deepEqual(sent, [])
+    for (const phrase of [tail, tail]) {
+      turn.caption(phrase)
+      update('waiting', phrase)
+    }
+    t.mock.timers.tick(680)
+    await turn.drain()
+    turn.close()
+    assert.deepEqual(replies, ['running'])
+    assert.equal(sent.length, 1)
+    assert.deepEqual(actions, ['queue ' + sent[0]])
+    const intent = desktopRequest(sent[0])
+    assert.equal(intent?.kind, 'search')
+    assert.equal(
+      siteRequest(intent!, sent[0])?.url,
+      'https://www.baidu.com/s?wd=' + encodeURIComponent(expected),
+    )
+  })
+}
+
+test('同轮网站口令可撤回，单独打开首页有界等待，普通应用仍快速执行', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const [text, late, wait] of [
+    ['打开百度', '算了', 500],
+    ['打开百度搜儿童AI', '打开百度搜成人AI课程', 310],
+    ['打开百度搜儿童AI', '打开谷歌搜儿童AI课程', 310],
+    ['打开百度搜儿童AI', '打开百度搜儿童 AI 课程？', 310],
+    ['打开百度搜儿童AI', '打开百度搜儿童 AI 课程，然后付款', 310],
+    ['打开百度搜儿童', '不要搜了', 300],
+    ['打开百度', '', 680],
+    ['打开计算器', '', 150],
+  ] as const) {
+    const { turn, heard } = call()
+    const { update, sent } = sidebar()
+    turn.caption(text)
+    turn.finish()
+    update('waiting', text)
+    t.mock.timers.tick(wait)
+    await Promise.resolve()
+    if (late) {
+      turn.caption(late)
+      update('waiting', late)
+      t.mock.timers.tick(800)
+    }
+    assert.deepEqual(sent, late ? [] : [text])
+    assert.deepEqual(heard, sent)
+    turn.close()
+  }
+})
 
 test('单独的“帮我打开”保留作品预览，断开后的前缀不执行', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })

@@ -6,8 +6,8 @@ The MIT license applies to original XiaozhiDive code. The package includes an ad
 
 ## 构建和运行依赖
 
-- XiaozhiDive 内嵌 [小智客户端 0.6.9](https://github.com/geek-old-bai/dsh-xiaozhi-client/tree/11be46ee8f9f28c54c6dd0ed193672c25fc95e8c) 的设备服务、语音处理和界面。两者自有代码由 geek-old-bai 以 MIT 许可提供。构建时为内嵌版调整接口路径、语音模块归属和更新入口。独立安装的兼容客户端可直接提供服务。
-- 安装包保留 `dist/licenses/client-LICENSE` 和 `dist/licenses/client-THIRD_PARTY_NOTICES.md`。可在线查阅[客户端原许可](https://github.com/geek-old-bai/dsh-xiaozhi-client/blob/11be46ee8f9f28c54c6dd0ed193672c25fc95e8c/LICENSE)和[完整的第三方声明](https://github.com/geek-old-bai/dsh-xiaozhi-client/blob/11be46ee8f9f28c54c6dd0ed193672c25fc95e8c/THIRD_PARTY_NOTICES.md)。声明所列文件路径以安装包根目录为准。
+- XiaozhiDive 内嵌 [小智客户端 0.6.10](https://github.com/geek-old-bai/dsh-xiaozhi-client/tree/9238623697b75708def3512f4f35338948a9d4aa) 的设备服务、语音处理和界面。两者自有代码由 geek-old-bai 以 MIT 许可提供。构建时为内嵌版调整接口路径、语音模块归属和更新入口。独立安装的兼容客户端可直接提供服务。
+- 安装包保留 `dist/licenses/client-LICENSE` 和 `dist/licenses/client-THIRD_PARTY_NOTICES.md`。可在线查阅[客户端原许可](https://github.com/geek-old-bai/dsh-xiaozhi-client/blob/9238623697b75708def3512f4f35338948a9d4aa/LICENSE)和[完整的第三方声明](https://github.com/geek-old-bai/dsh-xiaozhi-client/blob/9238623697b75708def3512f4f35338948a9d4aa/THIRD_PARTY_NOTICES.md)。声明所列文件路径以安装包根目录为准。
 - 语音运行库使用 Sherpa-ONNX、ONNX Runtime、libfvad、WebRTC AEC3、pinyin-pro、path-browserify、tslib 和 bzip2 解压组件。浏览器绑定与 WebAssembly 导出适配详见 `dist/licenses/NOTICE.md`。WebRTC 及其封装的许可见 `dist/LICENSE-WebRTC.txt`、`dist/licenses/LICENSE-AEC3.txt` 和 `dist/licenses/THIRD-PARTY-AEC3.md`。运行依赖 ws、sherpa-onnx-node 和 @foxglove/wasm-bz2 由包管理器安装。
 - React 和 React DOM 由 DSH 宿主提供。TypeScript、esbuild 和类型声明用于本地构建或检查。工具版本见源码中的 pnpm-lock.yaml。本项目不随源码分发 DSH、框架安装目录或模型权重。
 

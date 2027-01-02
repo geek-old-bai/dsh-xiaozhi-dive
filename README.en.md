@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.12</code> · TypeScript · <a href="LICENSE">MIT</a>
+  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.13</code> · TypeScript · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@ The built-in [Xiaozhi client](https://github.com/geek-old-bai/dsh-xiaozhi-client
 
 ## Install
 
-**XiaozhiDive 0.1.12 works on its own.** Install it from Git or build from source. The plugin has no npm release.
+**XiaozhiDive 0.1.13 works on its own.** Install it from Git or build from source. The plugin has no npm release.
 
 ### Build the local copy
 
@@ -67,10 +67,10 @@ dsh plugin --profile web add "git+https://github.com/geek-old-bai/dsh-xiaozhi-di
 
 ### Optional standalone client
 
-If you already use Xiaozhi client 0.6.9, leave it enabled in the same DSH profile. Dive uses its sidebar and MCP registry. To test this setup, you can install the pinned client separately.
+If you already use Xiaozhi client 0.6.10, leave it enabled in the same DSH profile. Dive uses its sidebar and MCP registry. To test this setup, you can install the pinned client separately.
 
 ```text
-https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c
+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#9238623697b75708def3512f4f35338948a9d4aa
 ```
 
 Disabling or removing the standalone client restores the built-in service. Switching between clients ends the current call. Reconnect after the switch.
@@ -87,7 +87,7 @@ Disabling or removing the standalone client restores the built-in service. Switc
 
 **Desktop window.** The draggable robot stays on top when you switch apps. Windows uses the built-in Windows PowerShell and WPF. On Mac, it requires the Xcode Command Line Tools with Swift. If the native window is unavailable, the robot appears at the top of the DSH window.
 
-**Background audio.** The pinned client `11be46e` supports foreground Dive calls only. To keep talking while switching apps or minimizing DSH, use a newer client with `createDesktopVoice()`, such as the sibling development build described below. On Windows or Mac desktop, open **Voice settings → Mic & echo → Microphone processing** in the Xiaozhi client. Enable **Keep calls active when switching or minimizing windows** and save. Changes apply the next time the mic starts. Locking the screen, putting the computer to sleep or hanging up turns off the mic. Input pauses if the client cannot verify desktop status.
+**Background calls** are on by default with the built-in Xiaozhi client 0.6.10. The mic stays active during a call when you switch apps or macOS Spaces, or minimize DSH. If a standalone client is enabled, Dive uses it first. Update both plugins together. Standalone clients 0.6.8 and 0.6.9 support foreground Dive calls only. On Windows or Mac desktop, open **Voice settings → Mic & echo → Microphone processing** in the Xiaozhi client. Enable **Keep calls active when switching or minimizing windows** and save. Changes apply the next time the mic starts. Locking the screen, putting the computer to sleep or hanging up turns off the mic. Input pauses if the client cannot verify desktop status.
 
 ### Pick a conversation in the sidebar
 
@@ -182,7 +182,7 @@ If SenseVoice is ready in Auto or SenseVoice mode, Dive can check a truncated dr
 
 ## Development
 
-Place the [Xiaozhi client 0.6.9 source](https://github.com/geek-old-bai/dsh-xiaozhi-client) in the sibling folder `../dsh-xiaozhi-client`. Run these commands from the XiaozhiDive root.
+Place the [Xiaozhi client 0.6.10 source](https://github.com/geek-old-bai/dsh-xiaozhi-client) in the sibling folder `../dsh-xiaozhi-client`. Run these commands from the XiaozhiDive root.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts

@@ -1,6 +1,6 @@
 {
   "name": "@geek-old-bai/dsh-xiaozhi-dive",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "icon": "./icon.svg",
   "private": true,
   "type": "module",
@@ -23,7 +23,7 @@
   "files": [
     "dist/index.js",
     "dist/client.js",
-    "dist/client.speech069.js",
+    "dist/client.speech0610.js",
     "dist/native-inference.js",
     "dist/windows-speech.ps1",
     "dist/windows-call-state.ps1",
@@ -69,7 +69,7 @@
     "test": "node tools/test.ts --dev",
     "test:release": "node tools/test.ts --release"
   },
-  "xiaozhiClientSource": "git+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c",
+  "xiaozhiClientSource": "git+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#9238623697b75708def3512f4f35338948a9d4aa",
   "dependencies": {
     "@foxglove/wasm-bz2": "0.3.0",
     "sherpa-onnx-node": "1.13.8",

@@ -7,12 +7,11 @@ import { OfficialCall, type CallEvents } from './device/live-call.ts'
 import { DevicePort } from './device/port.ts'
 import type { BrowserEvent } from './native.ts'
 import type { XiaozhiService as Core } from '#core/service.ts'
-import { voiceRevision } from './voice-contract.ts'
+import { compatibleClient } from './voice-contract.ts'
 export type { AudioSettings, AppliedAudio, VoiceGate, WakeState, Monitor, Preview } from '#core/service.ts'
 
 export function bindClient(core: Core, lifetime: AbortSignal) {
-  if (core.revision !== voiceRevision || !['0.6.8', '0.6.9'].includes(core.version))
-    throw Error('XiaozhiDive 需要小智客户端 0.6.8 或 0.6.9')
+  if (!compatibleClient(core)) throw Error('请一起更新小智基础插件和 XiaozhiDive。')
   const createPort = (emit: (event: BrowserEvent) => void) =>
     new DevicePort(core.createPort, emit, lifetime, () => progressRequest(core), core.taskReports)
   return {
@@ -20,19 +19,8 @@ export function bindClient(core: Core, lifetime: AbortSignal) {
     createPort,
     callCurrent(events: CallEvents) {
       lifetime.throwIfAborted()
-      const desktop = (
-        core as Core & {
-          createDesktopVoice?():
-            | {
-                surface: Pick<
-                  import('#core/call-window.ts').CallWindow,
-                  'retained' | 'verified' | 'computer' | 'warm'
-                >
-                open: ConstructorParameters<typeof OfficialCall>[0]
-              }
-            | undefined
-        }
-      ).createDesktopVoice?.()
+      // Standalone clients before 0.6.10 only support foreground calls.
+      const desktop = core.createDesktopVoice?.()
       const call = new OfficialCall(desktop?.open ?? core.openVoice, events, createPort, desktop?.surface)
       const stop = () => call.close('', false, 'unloaded')
       lifetime.addEventListener('abort', stop, { once: true })

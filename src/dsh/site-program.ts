@@ -139,6 +139,69 @@ async function visit(cua: Cua, request: Target): Promise<Outcome> {
     const wait = async (ms: number) => {
       if (typeof setTimeout === 'function') await new Promise<void>((resolve) => setTimeout(resolve, ms))
     }
+    // Display-only equivalence. Keep word boundaries in English and never
+    // apply this to the address bar, its host, or the submitted parameter.
+    const displayed = (text: string) =>
+      text
+        .normalize('NFKC')
+        .trim()
+        .toLowerCase()
+        .replace(/(?<=\p{Script=Han}) +(?=[a-z0-9])|(?<=[a-z0-9]) +(?=\p{Script=Han})/gu, '')
+        .replace(/(?<=\p{Script=Han})[a-z](?: +[a-z]){1,4}(?=\p{Script=Han})/gu, (letters) =>
+          letters.replaceAll(' ', ''),
+        )
+    const term = request.query && displayed(request.query)
+    // A link is only evidence, never a destination to follow. UIA may give
+    // its target as Value, while macOS exposes the separate AXURL attribute.
+    const resultPath = {
+      baidu: /^https:\/\/www\.baidu\.com\/link\?url=[^&#\s]+/iu,
+      bilibili: /^https:\/\/www\.bilibili\.com\/video\/(?:BV[a-z0-9]+|av\d+)(?=[/?#]|$)/iu,
+      xiaohongshu: /^https:\/\/www\.xiaohongshu\.com\/(?:explore|search_result)\/[a-z0-9]+(?=[/?#]|$)/iu,
+    }[request.site]
+    function resultDestination(href: string | undefined, inResult: boolean) {
+      if (!href) return inResult
+      if (resultPath.test(href)) return true
+      // A link back to the search host (suggestions, help or pagination)
+      // is not a result just because it sits inside the result container.
+      const host = /^https?:\/\/([a-z0-9.-]+)(?:[/?#]|$)/iu.exec(href)?.[1].toLowerCase()
+      return inResult && !!host && host !== request.host && host !== request.site + '.com'
+    }
+    type Section = 'result' | 'exclude' | undefined
+    function sectionOf(
+      parent: Section,
+      role: string,
+      flags: string,
+      name: string,
+      identifier?: string,
+    ): Section {
+      if (
+        parent === 'exclude' ||
+        /^(?:AX)?(?:Tool[Bb]ar|TabGroup|Tab|MenuBar|ListBox|ComboBox|SearchField|TextField|Edit)$/u.test(
+          role,
+        ) ||
+        /subrole=AXLandmark(?:Navigation|Search|Banner|ContentInfo|Complementary)\b/u.test(flags)
+      )
+        return 'exclude'
+      if (role === 'AXHeading') return 'result'
+      if (/^(?:AX)?(?:Group|List|Table|DataGrid)$/u.test(role)) {
+        if (
+          /^(?:导航|历史搜索|搜索历史|历史记录|搜索建议|相关搜索|大家还在搜|热搜榜?|搜索推荐|navigation|search history|search suggestions|related searches)$/iu.test(
+            name.trim(),
+          )
+        )
+          return 'exclude'
+        if (
+          /^(?:搜索结果(?:列表)?|网页搜索结果|search results?)$/iu.test(name.trim()) ||
+          (request.site === 'baidu' && identifier === 'content_left')
+        )
+          return 'result'
+      }
+      return parent
+    }
+    // Ignore controls such as “查看…的历史搜索” without filtering titles
+    // that merely discuss the same subject, e.g. “浏览器历史记录入门”.
+    const auxiliary =
+      /^(?:(?:查看|清空|管理|删除).*(?:历史搜索|搜索历史|搜索记录|历史记录)|(?:改搜|您是不是要找|你是不是要找|search instead for|did you mean).+|(?:百度)?(?:意见反馈|使用帮助|帮助中心|搜索建议|相关搜索|历史搜索|搜索历史|搜索记录|历史记录)|(?:回到|返回)?(?:百度)?首页|search history|help center)$/iu
     async function read() {
       const title = await guard()
       const tree = await win.getAccessibilityTree({ details: true, showDiff: false, includeMenus: false })
@@ -156,11 +219,12 @@ async function visit(cua: Cua, request: Target): Promise<Outcome> {
         buttons: Item[] = [],
         docs: Item[] = [],
         focused: Item[] = []
-      const parents: { depth: number; role: string; enabled: boolean }[] = []
+      const parents: { depth: number; role: string; enabled: boolean; section: Section }[] = []
       const ids = new Set<string>()
       const links = new Set<string>()
-      let queryField = false,
-        signIn = false,
+      const destinations = new Set<string>()
+      const fields = new Set<string>()
+      let signIn = false,
         menu = false
       for (const [index, row] of rows.entries()) {
         const m =
@@ -195,13 +259,18 @@ async function visit(cua: Cua, request: Target): Promise<Outcome> {
         const inside = (name: string) => parents.some((p) => p.role === name)
         const page = inside(mac ? 'AXWebArea' : 'Document')
         const toolbar = inside(mac ? 'AXToolbar' : 'ToolBar')
-        parents.push({ depth: indent.length, role, enabled })
+        // DSH macOS details may place a placeholder before the AX description.
+        // Consume it, but never use the placeholder as an element's name.
         const label =
-          /^(?: ("(?:[^"\\]|\\.)*"))?(?:(?: = | value=)("(?:[^"\\]|\\.)*"))?(?: description=("(?:[^"\\]|\\.)*"))?/u.exec(
+          /^(?: ("(?:[^"\\]|\\.)*"))?(?:(?: = | value=)(?:("(?:[^"\\]|\\.)*")|unavailable))?(?: placeholder="(?:[^"\\]|\\.)*")?(?: description=("(?:[^"\\]|\\.)*"))?(?: help(?:Text)?="(?:[^"\\]|\\.)*")?(?: url=("(?:[^"\\]|\\.)*"))?(?: (?:automationId|id)=("(?:[^"\\]|\\.)*"))?/u.exec(
             row.slice(m[0].length),
           )!
         const name: string = JSON.parse(label[1] ?? label[3] ?? '""')
         const value: string | undefined = label[2] ? JSON.parse(label[2]) : undefined
+        const identifier = label[5]?.slice(1, -1)
+        const parent = parents.at(-1)?.section
+        const section = page && term ? sectionOf(parent, role, flags, name, identifier) : undefined
+        parents.push({ depth: indent.length, role, enabled, section })
         const b = / bounds=\[(-?[\d.]+),\s*(-?[\d.]+),\s*([\d.]+),\s*([\d.]+)\]$/u.exec(row)
         const [left, top, w, h] = b ? b.slice(1).map(Number) : []
         const { x, y, width, height } = initial.bounds
@@ -212,12 +281,32 @@ async function visit(cua: Cua, request: Target): Promise<Outcome> {
         if (page) {
           if (visible && enabled) {
             if (
-              /^(?:Edit|ComboBox|AXTextField|AXSearchField)$/u.test(role) &&
-              request.query &&
-              value === request.query
+              /^(?:Edit|ComboBox|AXTextField|AXTextArea|AXSearchField|AXComboBox)$/u.test(role) &&
+              term &&
+              value &&
+              (role === 'AXSearchField' ||
+                /\bsubrole=AXSearchField\b/u.test(flags) ||
+                (request.site === 'baidu' && identifier === 'kw') ||
+                /^(?:(?:百度|站内|网页)?搜索(?:框|关键词|内容)?|关键词|百度一下|搜一搜|search(?: box| query)?)$/iu.test(
+                  name.trim(),
+                ))
             )
-              queryField = true
-            if (/^(?:Hyperlink|AXLink)$/u.test(role) && name && name.length >= 4) links.add(name)
+              fields.add(displayed(value))
+            if (
+              term &&
+              section !== 'exclude' &&
+              role === (mac ? 'AXLink' : 'Hyperlink') &&
+              name.trim().length >= 4 &&
+              !auxiliary.test(name.trim())
+            ) {
+              // A Windows UIA value can also be the text of the link itself.
+              const href = mac ? label[4]?.slice(1, -1) : value && value !== name ? value : undefined
+              const destination = href?.split('#')[0]
+              if (resultDestination(href, section === 'result')) {
+                if (!destination || !destinations.has(destination)) links.add(displayed(name))
+                if (destination) destinations.add(destination)
+              }
+            }
             if (
               /^(?:请先登录|扫码登录|登录后查看|登录后继续|安全验证|请完成验证|验证码|Sign in to continue|Verify you are human)$/iu.test(
                 name,
@@ -242,13 +331,10 @@ async function visit(cua: Cua, request: Target): Promise<Outcome> {
       if (docs.length > 1 || bars.length > 1 || selected.length > 1 || buttons.length > 1) stop('ambiguous')
       if (!bars.length || !tabs.length || !selected.length) stop('unsupported')
       if (!bars[0].visible || !bars[0].id || !bars[0].enabled || !selected[0].enabled) stop('blocked')
-      // Navigation menus alone often expose many links. Require on-topic
-      // link text in addition to a visible field echoing the supplied query.
-      const term = request.query?.normalize('NFKC').toLowerCase()
-      const related =
-        !!term &&
-        links.size >= 2 &&
-        [...links].some((name) => name.normalize('NFKC').toLowerCase().includes(term))
+      // Only links with result semantics count. Incomplete evidence stays
+      // "navigated" even if the address and search box match exactly.
+      const queryField = !!term && fields.size === 1 && fields.has(term)
+      const related = !!term && links.size >= 2 && [...links].some((name) => name.includes(term))
       return {
         title,
         bar: bars[0],

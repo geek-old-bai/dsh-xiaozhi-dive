@@ -6,6 +6,8 @@ import { vetoAutomatic } from '../tasks/dsh/handoff.ts'
 import { sensitive } from '../tasks/dsh/summary.ts'
 import { parseBatch } from './control-request.ts'
 import type { ControlBatch } from './control-program.ts'
+import { page, reviewLead, search, searchTopicGuard } from './search-safety.ts'
+export { page, search }
 
 type Move = 'up' | 'down' | 'back' | 'top'
 export type DesktopIntent = {
@@ -20,8 +22,6 @@ export type DesktopIntent = {
 
 // These are spoken names, not launch specifications. A match only decides
 // where the entire original utterance belongs. Never run a matching prefix.
-export const page =
-  /^(?:小红书|哔哩哔哩|B *站|百度|知乎|必应|谷歌|浏览器|谷歌浏览器|火狐浏览器|苹果浏览器|淘宝|京东|微博|抖音|维基百科|Wikipedia|Xiaohongshu|Bilibili|Baidu|Google(?: Chrome)?|Bing|Chrome|(?:Microsoft )?Edge|Firefox|Safari|GitHub|YouTube)$/iu
 const editor = /^(?:记事本|Notepad|文本编辑|TextEdit)$/iu
 const app =
   /^(?:画图|计算器|Paint|Calculator|访达|Finder|备忘录|Notes|系统设置|System Settings|微信|WeChat|飞书|钉钉|QQ|VS Code|Visual Studio Code)$/iu
@@ -29,7 +29,6 @@ export const browserPrefix =
   /^(?:使用|用|通过|在) *(浏览器|谷歌浏览器|火狐浏览器|苹果浏览器|Chrome|Safari|Edge|Firefox|Google Chrome) *(?:里(?:面)?|中|上)?[,、 ]*(?:帮我|给我)? */iu
 export const opener =
   /^(?:(?:用|使用)(?:浏览器|电脑) *)?(?:(?:打开|访问|启动|进入|调出|唤出|切换到|切到)(?:一下|下)?|开一下) *|^(?:open|launch|switch to|go to) +/iu
-export const search = /^(?:搜索一下|搜索|搜一下|搜一搜|查找|查一下|查一查|找一下|搜) *|^search (?:for )?/iu
 const join =
   /^(?:[,、] *(?:(?:然后|接着|再|and then |then |and ) *)?|(?:然后|接着|再|并|and then |then |and ) *)/iu
 
@@ -126,10 +125,16 @@ export function requestBody(text: string) {
     value = value.slice(prefix.length)
     if (prefix.trim()) value = value.replace(/(?:好吗|可以吗)\??$/u, '')
   }
-  return value
-    .trim()
-    .replace(/^在 *(?:我的?|这台)? *(?:Mac(?:Book)?|电脑|Windows) *上[,、 ]*(?:帮我)? */iu, '')
-    .replace(/^先(?=打开|启动|调出|访问|切到|切换到)/u, '')
+  return (
+    value
+      .trim()
+      // ASR may insert a sentence break before a search or its topic. Keep
+      // every clause for validation and leave the original DSH prompt intact.
+      .replace(/。(?= *(?:(?:然后|接着|再) *)?(?:搜|查找|查一下|查一查))/gu, ',')
+      .replace(/(搜索一下|搜索|搜一下|搜一搜|搜)。/gu, '$1,')
+      .replace(/^在 *(?:我的?|这台)? *(?:Mac(?:Book)?|电脑|Windows) *上[,、 ]*(?:帮我)? */iu, '')
+      .replace(/^先(?=打开|启动|调出|访问|切到|切换到)/u, '')
+  )
 }
 
 // Parse the site and verb separately. Keep an empty topic until the user
@@ -150,8 +155,6 @@ export function siteSearch(body: string) {
 
 // Only route a complete, bounded reading request. The original utterance
 // remains the only task input. Do not infer a selector or a list of clicks.
-const reviewLead =
-  /(?:(?:只看|筛选)(?:图文|视频|教程|文章|笔记|新闻|图片|最新|原创)[,、]? *)?(?:并|然后|接着|再)?(?:逐页|依次|分别)?(?:查看|浏览|阅读|看一下|看|翻看) *前 *(?=[零一二两三四五六七八九十百\d]+ *页)/u
 function reviewPages(text: string) {
   const body = text.replace(/^[,、] */u, '')
   const lead = reviewLead.exec(body)
@@ -203,7 +206,7 @@ function readingRequest(value: string, target?: string): DesktopIntent | undefin
   const comma = value.search(/[,、]/u)
   const split = clause >= 0 && (comma < 0 || clause < comma) ? clause : comma
   const query = (split < 0 ? value : value.slice(0, split)).trim()
-  if (!topic(query)) return
+  if (!topic(query) || searchTopicGuard(query)) return
   // A search followed by an explicit result number stays one DSH task.
   // A bare ordinal in a second clause must not expand an arbitrary prefix.
   if (split >= 0 && target) {

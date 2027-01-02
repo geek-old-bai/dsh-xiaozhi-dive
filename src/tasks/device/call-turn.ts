@@ -10,7 +10,7 @@ import type { Action, Outcome, Report } from '../mcp/contract.ts'
 import { callControl } from '../dsh/speech.ts'
 import { drawingRequest, drawingSubject } from '../dsh/drawing-request.ts'
 import { partialCommand } from '../dsh/current-task.ts'
-import { desktopCaption, desktopLead, joinDesktop } from '../../dsh/desktop-fragment.ts'
+import { desktopCaption, desktopLead, desktopSettleMs, joinDesktop } from '../../dsh/desktop-fragment.ts'
 
 // The official endpoint is manual. Allow a short pause inside an instruction,
 // e.g. “创建一个，3D 小车”. Explicit user endMs still takes priority in VoiceGate.
@@ -415,7 +415,6 @@ export class CallTurn {
     const delay =
       this.#feedback ||
       drawingLead(this.#text) ||
-      desktopCaption(this.#text) === 'lead' ||
       partialCommand(this.#text) ||
       previewRequest(this.#text)?.bare ||
       taskControl(this.#text) === 'cancel' ||
@@ -423,7 +422,7 @@ export class CallTurn {
         this.#text,
       )
         ? incompleteMs
-        : settleMs
+        : (desktopSettleMs(this.#text) ?? settleMs)
     this.#settleUntil = performance.now() + delay
     this.#settle = setTimeout(() => this.#route(), delay)
   }

@@ -126,7 +126,7 @@ test('client reporting can be muted during a connected call without disconnectin
       life.signal,
     )
   assert.throws(() => create('0.6.7'))
-  assert.throws(() => create('0.6.10'))
+  assert.throws(() => create('0.6.11'))
   const connect = async (version: string) => {
     const port = create(version).createPort(() => {})
     t.after(() => port.disconnect())
@@ -147,7 +147,7 @@ test('client reporting can be muted during a connected call without disconnectin
   unmute()
   assert.ok(!muted.clientReports && !muted.closed)
   await muted.disconnect()
-  assert.ok((await connect('0.6.9')).clientReports)
+  assert.ok((await connect('0.6.10')).clientReports)
   assert.deepEqual(connects, [true, false, true])
 })
 

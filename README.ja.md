@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.12</code> · TypeScript · <a href="LICENSE">MIT</a>
+  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.13</code> · TypeScript · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@ XiaozhiDive は [geek-old-bai](https://github.com/geek-old-bai) が独自に開�
 
 ## インストール
 
-**0.1.12 は XiaozhiDive だけで使えます。** Git からインストールするか、ソースからビルドしてください。npm には未公開です。
+**0.1.13 は XiaozhiDive だけで使えます。** Git からインストールするか、ソースからビルドしてください。npm には未公開です。
 
 ### ローカルのソースからビルドする
 
@@ -67,10 +67,10 @@ dsh plugin --profile web add "git+https://github.com/geek-old-bai/dsh-xiaozhi-di
 
 ### 単体版の小智クライアントを使う場合
 
-小智クライアント 0.6.9 をすでにお使いの場合は、同じ DSH プロファイルで有効にしておきます。Dive はそのサイドバーと MCP ツールの登録先を共有します。この構成を試すには、次の固定版を追加でインストールできます。
+小智クライアント 0.6.10 をすでにお使いの場合は、同じ DSH プロファイルで有効にしておきます。Dive はそのサイドバーと MCP ツールの登録先を共有します。この構成を試すには、次の固定版を追加でインストールできます。
 
 ```text
-https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c
+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#9238623697b75708def3512f4f35338948a9d4aa
 ```
 
 単体版を無効にするかアンインストールすると、内蔵サービスに戻ります。切り替え時に通話は終了するため、切り替え後に再接続してください。
@@ -87,7 +87,7 @@ https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed1
 
 **デスクトップ表示。** ロボットはドラッグで移動でき、アプリを切り替えても最前面に残ります。Windows では標準の Windows PowerShell と WPF を使います。Mac では Swift を含む Xcode コマンドラインツールが必要です。ネイティブウィンドウが使えない場合は DSH 内の上部に表示されます。
 
-**バックグラウンドでの通話。** 固定版クライアント `11be46e` での Dive 通話はフォアグラウンドのみです。アプリの切り替えや最小化後も話すには、下記の開発版など `createDesktopVoice()` を提供する新しいクライアントが必要です。Windows または Mac の小智クライアントで「音声設定 → マイクとエコー → マイク処理」を開き、「ウィンドウの切り替えや最小化中も通話を続ける」をオンにして保存します。次回マイク使用時に反映されます。画面ロック、スリープ、通話終了時にはマイクが切れます。デスクトップの状態を確認できない間は入力を一時停止します。
+**バックグラウンド通話**　内蔵クライアント 0.6.10 では既定で、通話中にアプリや macOS の操作スペースを切り替えたり、DSH を最小化したりしてもマイクが有効です。単体版が有効な場合はそちらが優先されるため、両方のプラグインを一緒に更新してください。単体版 0.6.8 と 0.6.9 での Dive 通話はフォアグラウンドのみです。Windows または Mac の小智クライアントで「音声設定 → マイクとエコー → マイク処理」を開き、「ウィンドウの切り替えや最小化中も通話を続ける」をオンにして保存します。次回マイク使用時に反映されます。画面ロック、スリープ、通話終了時にはマイクが切れます。デスクトップの状態を確認できない間は入力を一時停止します。
 
 ### サイドバーで作業する会話を指定する
 
@@ -182,7 +182,7 @@ XiaozhiDive の設定で中央値と P95 を確認し、記録を消去できま
 
 ## 開発
 
-同じ親フォルダーの `../dsh-xiaozhi-client` に[小智クライアント 0.6.9 のソース](https://github.com/geek-old-bai/dsh-xiaozhi-client)を配置し、XiaozhiDive のルートで次のコマンドを実行します。
+同じ親フォルダーの `../dsh-xiaozhi-client` に[小智クライアント 0.6.10 のソース](https://github.com/geek-old-bai/dsh-xiaozhi-client)を配置し、XiaozhiDive のルートで次のコマンドを実行します。
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts

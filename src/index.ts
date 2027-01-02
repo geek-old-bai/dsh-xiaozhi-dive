@@ -13,7 +13,7 @@ import { updatePath } from '#embedded/updates/catalog.ts'
 import { installClientSource } from './client-source.ts'
 import { createDiveHost } from './extensions.ts'
 import { toolHandler } from './tasks/tools-host.ts'
-import { MCP_PATH, voiceRevision } from './tasks/voice-contract.ts'
+import { MCP_PATH, compatibleClient } from './tasks/voice-contract.ts'
 import { intentPath } from './dsh/intent-contract.ts'
 import { intentHandler, type IntentServices } from './dsh/intent-host.ts'
 import { robotHandler } from './desktop/host.ts'
@@ -67,8 +67,7 @@ export function apply(ctx: XiaozhiDiveHost) {
 }
 
 function install(ctx: XiaozhiDiveHost, client: Client) {
-  if (client.revision !== voiceRevision || !['0.6.8', '0.6.9'].includes(client.version))
-    throw Error('请一起更新小智基础插件和 XiaozhiDive。')
+  if (!compatibleClient(client)) throw Error('请一起更新小智基础插件和 XiaozhiDive。')
   const lifetime = new AbortController()
   ctx.connection.fetch.register({
     path: petPath,

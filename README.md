@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.12</code> · TypeScript · <a href="LICENSE">MIT</a>
+  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.13</code> · TypeScript · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@ XiaozhiDive 负责连接当前会话、区分插话与新任务、核对回执�
 
 **桌面浮窗。** Windows 使用系统自带的 Windows PowerShell 和 WPF。Mac 需要已安装带 Swift 的 Xcode 命令行工具。原生机器人可拖动，切换应用时保持置顶。原生浮窗不可用时，机器人显示在 DSH 窗口内的顶部。
 
-**后台收音。** 发行构建内置的客户端 `11be46e` 仅支持 Dive 前台通话。要在切换应用或最小化 DSH 后继续收音，需要使用提供 `createDesktopVoice()` 的新版小智客户端（见下方同级源码开发方式）。在 Windows 或 Mac 桌面端，打开小智设备的「语音设置 → 收音与回声 → 麦克风处理」，确认已勾选「切换窗口或最小化时保留通话」。保存后下次开麦生效。锁屏、休眠或手动挂断会关麦。无法核实桌面状态时暂停收音。
+**后台收音**　Dive 内置小智客户端 0.6.10，默认允许在已接通后切换应用、切换 macOS 桌面或最小化 DSH 时继续收音。若同一配置中还启用了独立客户端，Dive 会优先使用它。请同时更新两个插件，独立客户端 0.6.8 和 0.6.9 仅支持 Dive 前台通话。在 Windows 或 Mac 桌面端，打开小智设备的「语音设置 → 收音与回声 → 麦克风处理」，确认已勾选「切换窗口或最小化时保留通话」。保存后下次开麦生效。锁屏、休眠或手动挂断会关麦。无法核实桌面状态时暂停收音。
 
 ### 用侧栏指定工作会话
 
@@ -110,7 +110,7 @@ XiaozhiDive 负责连接当前会话、区分插话与新任务、核对回执�
 
 ## 安装插件
 
-**0.1.12 只需安装 XiaozhiDive。** 可从 Git 直接安装，也可从源码构建。尚未发布到 npm。
+**0.1.13 只需安装 XiaozhiDive。** 可从 Git 直接安装，也可从源码构建。尚未发布到 npm。
 
 | 同一 DSH 配置中启用的插件 | 默认侧栏 | 激活、通话和回执 |
 | --- | --- | --- |
@@ -130,10 +130,10 @@ XiaozhiDive 负责连接当前会话、区分插话与新任务、核对回执�
 https://github.com/geek-old-bai/dsh-xiaozhi-dive.git
 ```
 
-**可选**　需要独立客户端入口或其他插件依赖 `xiaozhiClient` 服务时，可以额外启用[小智客户端 0.6.9](https://github.com/geek-old-bai/dsh-xiaozhi-client/commit/11be46ee8f9f28c54c6dd0ed193672c25fc95e8c)。已有兼容版本可跳过。
+**可选**　需要独立客户端入口或其他插件依赖 `xiaozhiClient` 服务时，可以额外启用[小智客户端 0.6.10](https://github.com/geek-old-bai/dsh-xiaozhi-client/commit/9238623697b75708def3512f4f35338948a9d4aa)。
 
 ```text
-https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c
+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#9238623697b75708def3512f4f35338948a9d4aa
 ```
 
 回到已有对话，检查账户上方的「小智机器人」开关，并按上表打开「DSH 助手」。如果只看见「小智官方」，请检查 Dive 是否已在当前配置成功构建并启用。

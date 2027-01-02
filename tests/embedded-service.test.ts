@@ -18,16 +18,16 @@ const tools = {
   inputSchema: { type: 'object', properties: {} },
 } as const
 
-for (const external of [false, true]) {
+for (const external of [undefined, '0.6.8', '0.6.9', '0.6.10']) {
   test(
     'Dive host owns only its own service and routes with ' +
-      (external ? 'a standalone' : 'an embedded') +
+      (external ? 'a standalone ' + external : 'an embedded') +
       ' client',
     async () => {
       assert.deepEqual(inject, ['connection'])
       const life = new AbortController()
       const client = external
-        ? { version: '0.6.9', revision: voiceRevision, mcp: new McpRegistry(life.signal).api }
+        ? { version: external, revision: voiceRevision, mcp: new McpRegistry(life.signal).api }
         : undefined
       const routes = new Map<string, Route>()
       const cleanup: (() => void)[] = []
@@ -99,7 +99,7 @@ for (const external of [false, true]) {
           assert.equal(result.status, 200)
           const data = await result.json()
           assert.ok(
-            data.ok && data.version === '0.6.9' && data.channel === tag && data.revision === voiceRevision,
+            data.ok && data.version === '0.6.10' && data.channel === tag && data.revision === voiceRevision,
           )
         }
       }

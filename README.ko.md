@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.12</code> · TypeScript · <a href="LICENSE">MIT</a>
+  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.13</code> · TypeScript · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@ XiaozhiDive는 [geek-old-bai](https://github.com/geek-old-bai)가 독립적으�
 
 ## 설치
 
-**0.1.12는 XiaozhiDive 하나만 설치하면 됩니다.** Git에서 설치하거나 소스에서 빌드할 수 있습니다. npm에는 아직 게시되지 않았습니다.
+**0.1.13는 XiaozhiDive 하나만 설치하면 됩니다.** Git에서 설치하거나 소스에서 빌드할 수 있습니다. npm에는 아직 게시되지 않았습니다.
 
 ### 로컬 소스 빌드
 
@@ -67,10 +67,10 @@ dsh plugin --profile web add "git+https://github.com/geek-old-bai/dsh-xiaozhi-di
 
 ### 독립형 클라이언트 사용하기(선택 사항)
 
-샤오즈 클라이언트 0.6.9를 이미 사용 중이라면 같은 DSH 프로필에 활성화된 상태로 두세요. Dive는 해당 클라이언트의 사이드바와 MCP 도구 등록 목록을 공유합니다. 이 구성을 시험하려면 아래 버전을 별도로 설치할 수 있습니다.
+샤오즈 클라이언트 0.6.10를 이미 사용 중이라면 같은 DSH 프로필에 활성화된 상태로 두세요. Dive는 해당 클라이언트의 사이드바와 MCP 도구 등록 목록을 공유합니다. 이 구성을 시험하려면 아래 버전을 별도로 설치할 수 있습니다.
 
 ```text
-https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed193672c25fc95e8c
+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#9238623697b75708def3512f4f35338948a9d4aa
 ```
 
 독립형 클라이언트를 비활성화하거나 제거하면 내장 서비스로 돌아갑니다. 클라이언트가 전환되면 진행 중인 통화는 종료됩니다. 전환 후 다시 연결하세요.
@@ -87,7 +87,7 @@ https://github.com/geek-old-bai/dsh-xiaozhi-client.git#11be46ee8f9f28c54c6dd0ed1
 
 **데스크톱 창.** 로봇을 드래그해 옮길 수 있으며 앱을 전환해도 맨 위에 표시됩니다. Windows는 기본 제공 Windows PowerShell과 WPF를 사용합니다. Mac은 Swift가 포함된 Xcode 명령줄 도구가 설치되어 있어야 합니다. 네이티브 창을 사용할 수 없으면 DSH 창 안의 상단에 로봇이 표시됩니다.
 
-**백그라운드 통화.** 아래에 고정된 클라이언트 `11be46e`에서는 Dive 통화가 포그라운드에서만 지원됩니다. 앱 전환이나 DSH 최소화 후에도 통화하려면 아래의 개발 버전처럼 `createDesktopVoice()`를 제공하는 새 클라이언트가 필요합니다. Windows 또는 Mac의 샤오즈 클라이언트에서 **음성 설정 → 마이크 및 에코 → 마이크 처리**를 열고 **창 전환 및 최소화 시 통화 유지**를 켠 뒤 저장하세요. 다음에 마이크를 켤 때 적용됩니다. 화면을 잠그거나 절전 모드로 전환하거나 통화를 종료하면 마이크가 꺼집니다. 데스크톱 상태를 확인할 수 없으면 음성 입력이 일시 중지됩니다.
+**백그라운드 통화**는 내장 클라이언트 0.6.10에서 기본으로 켜져 있습니다. 통화 중 앱이나 macOS 데스크탑을 전환하거나 DSH를 최소화해도 마이크가 켜져 있습니다. 별도 클라이언트가 활성화되어 있으면 Dive가 우선 사용하므로 두 플러그인을 함께 업데이트하세요. 별도 클라이언트 0.6.8과 0.6.9에서는 포그라운드 통화만 지원합니다. Windows 또는 Mac의 샤오즈 클라이언트에서 **음성 설정 → 마이크 및 에코 → 마이크 처리**를 열고 **창 전환 및 최소화 시 통화 유지**를 켠 뒤 저장하세요. 다음에 마이크를 켤 때 적용됩니다. 화면을 잠그거나 절전 모드로 전환하거나 통화를 종료하면 마이크가 꺼집니다. 데스크톱 상태를 확인할 수 없으면 음성 입력이 일시 중지됩니다.
 
 ### 사이드바에서 작업 대화 지정하기
 
@@ -182,7 +182,7 @@ XiaozhiDive 설정에서 중앙값과 P95를 확인하거나 기록을 지울 �
 
 ## 개발
 
-같은 상위 폴더의 `../dsh-xiaozhi-client`에 [샤오즈 클라이언트 0.6.9 소스](https://github.com/geek-old-bai/dsh-xiaozhi-client)를 준비하세요. XiaozhiDive 루트에서 다음 명령을 실행하세요.
+같은 상위 폴더의 `../dsh-xiaozhi-client`에 [샤오즈 클라이언트 0.6.10 소스](https://github.com/geek-old-bai/dsh-xiaozhi-client)를 준비하세요. XiaozhiDive 루트에서 다음 명령을 실행하세요.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts

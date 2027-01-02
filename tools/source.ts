@@ -38,7 +38,7 @@ export function resolveClient(root: string, mode: string) {
       throw Error('Client cache is not a clean checkout of ' + commit)
   }
   const pkg = manifest(source)
-  const expected = '0.6.9'
+  const expected = '0.6.10'
   if (
     pkg.name !== client ||
     pkg.version !== expected ||

@@ -6,7 +6,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { siteProgram } from '../src/dsh/site-program.ts'
-import { type SiteRequest, validSiteRequest } from '../src/dsh/site-request.ts'
+import { type SiteRequest, siteRequest, validSiteRequest } from '../src/dsh/site-request.ts'
+import { desktopRequest } from '../src/dsh/desktop-request.ts'
 
 const home: SiteRequest = { site: 'xiaohongshu', url: 'https://www.xiaohongshu.com/', browser: 'auto' }
 const query = '纸飞机'
@@ -84,9 +85,10 @@ function fixture(req = home, mac = false) {
     if (s.login) rows.push('    - [12] Text "请先登录" bounds=[60,270,100,30]')
     if (s.submitted && !s.hideResults && req.query)
       rows.push(
-        '    - [13] Edit "搜索" = "' + query + '" bounds=[20,220,100,40]',
-        '    - [14] Hyperlink "' + query + '折法" bounds=[80,320,200,30]',
-        '    - [15] Hyperlink "制作纸飞机" bounds=[80,380,200,30]',
+        '    - [13] Edit "搜索" = "' + req.query + '" bounds=[20,220,100,40]',
+        '    - [16] Group "搜索结果" bounds=[40,290,750,430]',
+        '      - [14] Hyperlink "' + req.query + '折法" bounds=[80,320,200,30]',
+        '      - [15] Hyperlink "制作纸飞机" bounds=[80,380,200,30]',
       )
     let value = rows.join('\n')
     if (mac)
@@ -94,7 +96,7 @@ function fixture(req = home, mac = false) {
         'AX scope=window offsets=UTF-16 bounds=global-points\n' +
         value
           .replace(
-            /\] (Window|Button|Tab|TabItem|ToolBar|Edit|Document)\b/gu,
+            /\] (Window|Button|Tab|TabItem|ToolBar|Edit|Document|Group|Hyperlink)\b/gu,
             (_, type: string) =>
               '] AX' +
               ({
@@ -102,6 +104,7 @@ function fixture(req = home, mac = false) {
                 TabItem: 'RadioButton',
                 ToolBar: 'Toolbar',
                 Edit: 'TextField',
+                Hyperlink: 'Link',
                 Document: 'WebArea',
               }[type] ?? type),
           )
@@ -199,6 +202,180 @@ test('Chrome、Edge 和唯一浏览器自动选择均只提交受限站点 URL�
     assert.throws(() => siteProgram({ ...home, url }))
   assert.throws(() => siteProgram({ ...searches[0], query: '不同' }))
 })
+for (const mac of [false, true]) {
+  test((mac ? 'Mac' : 'Windows') + ' · 百度混排查询只写一次原词，核实页面显示的搜索词和结果', async () => {
+    for (const speech of [
+      '打开百度搜儿童ai课程',
+      '小智，帮我打开百度。搜儿童AI课程。',
+      '打开百度，搜一下，儿童 AI 课程。',
+      '打开百度搜，儿童AI课程。',
+      '打开百度搜索。儿童 AI 课程。',
+      '打开百度搜儿童 A I 课程。',
+    ]) {
+      const intent = desktopRequest(speech)
+      assert.equal(intent?.kind, 'search', speech)
+      const req = siteRequest(intent!, speech)!
+      const term = speech.match(/儿童.*课程/u)![0]
+      assert.equal(req.query, term)
+      const { s, run } = fixture(req, mac)
+      s.change = (tree) => {
+        if (mac)
+          tree = tree
+            .replace(
+              / "Address and search bar" = ("[^"]*")/u,
+              ' = $1 placeholder="搜索或输入网址" description="地址栏和搜索栏"',
+            )
+            .replace('[13] AXTextField', '[13] AXComboBox')
+        return tree
+          .replace('"搜索" = "' + term + '"', '"搜索" = "儿童AI课程"')
+          .replace(term + '折法', '儿童 ＡＩ 课程入门')
+          .replace('制作纸飞机', '少儿编程和人工智能')
+      }
+      assert.equal(await run(), 'XZSITE_results_END', speech)
+      assert.deepEqual(s.writes, [
+        'new:4:' + (mac ? 'AXPress' : 'Invoke.Invoke'),
+        'write:6:https://www.baidu.com/s?wd=' + encodeURIComponent(term),
+        'confirm',
+      ])
+    }
+  })
+}
+
+for (const mac of [false, true]) {
+  const platform = mac ? 'Mac' : 'Windows'
+  test(platform + ' · 结果列表有效也要独立核对搜索框及最终网址', async () => {
+    for (const [term, field, label, expected] of [
+      ['儿童ai课程', '成人AI课程', '搜索', 'navigated'],
+      ['儿童ai课程', '儿童ai课程', '写评论', 'navigated'],
+      ['AI class', 'AIclass', '搜索', 'navigated'],
+      ['儿童 AI class 课程', '儿童 AIclass 课程', '搜索', 'navigated'],
+      ['儿童ai课程', '儿童ai课程', '搜索', 'changed'],
+    ]) {
+      const text = '打开百度搜' + term
+      const req = siteRequest(desktopRequest(text)!, text)!
+      const { s, run } = fixture(req, mac)
+      s.change = (tree) =>
+        tree
+          .replace('"搜索" = "' + term + '"', '"' + label + '" = "' + field + '"')
+          .replace(term + '折法', term + '入门')
+          .replace('制作纸飞机', term + '推荐')
+      if (expected === 'changed')
+        s.afterKey = () => {
+          s.current = 'https://www.baidu.com/'
+        }
+      assert.equal(await run(), 'XZSITE_' + expected + '_END', field + label)
+      assert.equal(s.writes.length, 3)
+    }
+  })
+
+  test(platform + ' · 导航、建议、历史和改搜链接均不能冒充结果', async () => {
+    const text = '打开百度搜儿童ai课程'
+    const req = siteRequest(desktopRequest(text)!, text)!
+    for (const [section, title, other] of [
+      ['', '查看儿童 AI 课程的历史搜索', '回到百度首页'],
+      ['', '改搜儿童 AI 课程', '百度意见反馈'],
+      ['', '儿童 AI 课程', '儿童 AI 课程入门'],
+      ['搜索建议', '儿童 AI 课程', '儿童 AI 课程入门'],
+      ['搜索结果', '查看儿童 AI 课程的历史搜索', '育儿知识讲座'],
+      ['搜索结果', '查看儿童 AI 课程搜索历史', '育儿知识讲座'],
+      ['搜索结果', '改搜儿童 AI 课程', '课程选择指南'],
+      ['搜索结果', '儿童 AI 课程入门', '百度使用帮助'],
+      ['搜索结果', '游戏课程推荐', '育儿知识讲座'],
+    ]) {
+      const { s, run } = fixture(req, mac)
+      s.change = (tree) =>
+        tree.replace('儿童ai课程折法', title).replace('制作纸飞机', other).replace('搜索结果', section)
+      assert.equal(await run(), 'XZSITE_navigated_END', section + title + other)
+      assert.equal(s.writes.length, 3)
+    }
+  })
+
+  test(platform + ' · 真实搜索标题允许讨论历史记录、使用帮助', async () => {
+    for (const term of ['历史记录', '使用帮助']) {
+      const text = '打开百度搜' + term
+      const { s, run } = fixture(siteRequest(desktopRequest(text)!, text)!, mac)
+      s.change = (tree) =>
+        tree.replace(term + '折法', '浏览器' + term + '入门').replace('制作纸飞机', '手机' + term + '教程')
+      assert.equal(await run(), 'XZSITE_results_END', term)
+    }
+  })
+
+  test(platform + ' · 百度搜索框及内容区可由控件标识确认，不接受同站改搜链接或冲突查询框', async () => {
+    for (const mode of ['valid', 'related', 'mismatch', 'no-region']) {
+      const { s, run } = fixture(searches[1], mac)
+      const id = mac ? ' id=' : ' automationId='
+      const attr = mac ? ' url=' : ' = '
+      s.change = (tree) =>
+        tree
+          .replace('"搜索" = "纸飞机"', '= "纸飞机"' + id + '"kw"')
+          .replace('[13] AXTextField', '[13] AXTextArea')
+          .replace('"搜索结果"', id.trimStart() + (mode === 'no-region' ? '"other"' : '"content_left"'))
+          .replace(
+            '"纸飞机折法"',
+            mode === 'related'
+              ? '"纸飞机折法"' + attr + '"https://www.baidu.com/s?wd=paper"'
+              : '"纸飞机折法"',
+          )
+          .replace(
+            '    - [16]',
+            mode === 'mismatch'
+              ? '    - [17] ' +
+                  (mac ? 'AXTextField' : 'Edit') +
+                  ' "搜索" = "小熊" bounds=[120,220,100,40]\n    - [16]'
+              : '    - [16]',
+          )
+      assert.equal(await run(), mode === 'valid' ? 'XZSITE_results_END' : 'XZSITE_navigated_END', mode)
+    }
+  })
+
+  test(platform + ' · 未命名区域仅认可站点结果路径，排除下拉建议和跨站伪装', async () => {
+    for (const [req, prefix] of [
+      [searches[0], 'https://www.xiaohongshu.com/explore/'],
+      [searches[1], 'https://www.baidu.com/link?url='],
+      [{ ...searches[2], browser: 'auto' }, 'https://www.bilibili.com/video/'],
+    ] as const) {
+      for (const mode of ['valid', 'fake', 'suggestions', 'duplicate']) {
+        const { s, run } = fixture(req, mac)
+        const dest = mode === 'fake' ? prefix.replace('.com/', '.com.invalid/') : prefix
+        const attr = mac ? ' url=' : ' = '
+        s.change = (tree) =>
+          tree
+            .replace('"搜索结果"', mode === 'suggestions' ? '"相关搜索"' : '""')
+            .replace('"纸飞机折法"', '"纸飞机折法"' + attr + '"' + dest + 'BV1234567890"')
+            .replace(
+              '"制作纸飞机"',
+              '"制作纸飞机"' +
+                attr +
+                '"' +
+                dest +
+                (mode === 'duplicate' ? 'BV1234567890' : 'BV0987654321') +
+                '"',
+            )
+        assert.equal(
+          await run(),
+          mode === 'valid' ? 'XZSITE_results_END' : 'XZSITE_navigated_END',
+          req.site + mode,
+        )
+      }
+    }
+  })
+}
+
+test('Mac · AXHeading 中的标题链接可独立证明结果，导航内的同名控件除外', async () => {
+  for (const navigation of [false, true]) {
+    const { s, run } = fixture(searches[1], true)
+    s.change = (tree) =>
+      tree
+        .replace(
+          'AXGroup "搜索结果"',
+          navigation ? 'AXGroup subrole=AXLandmarkNavigation' : 'AXGroup subrole=AXLandmarkMain',
+        )
+        .replace('      - [14]', '      - [17] AXHeading\n        - [14]')
+        .replace('      - [15]', '      - [18] AXHeading\n        - [15]')
+    assert.equal(await run(), navigation ? 'XZSITE_navigated_END' : 'XZSITE_results_END')
+  }
+})
+
 test('Mac 必须向地址栏元素发送 AXConfirm，绝不调用应用级按键', async () => {
   for (const confirmed of [false, true]) {
     const { s, run } = fixture(home, true)

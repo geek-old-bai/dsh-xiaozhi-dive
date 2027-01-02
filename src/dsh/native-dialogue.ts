@@ -45,6 +45,7 @@ import {
 } from './intent-router.ts'
 import { traceRoute } from './route-stats.ts'
 import { desktopRequest, missingPage, newDesktopId } from './desktop-request.ts'
+import { searchGuard } from './search-safety.ts'
 import { desktopLead } from './desktop-fragment.ts'
 import { isPageIntent, shortResult, vaguePageTarget } from './desktop-intent.ts'
 import { batchTool } from './desktop-plan.ts'
@@ -1231,8 +1232,17 @@ export class NativeDialogue {
       !recallQuery(raw) &&
       !previewRequest(raw)
     const joined = fresh ? this.#clauses.take(raw, this.#utterance, this.#taskRevision) : undefined
-    const spoken = joined?.text ?? raw
+    const withdrawn = joined && 'withdrawn' in joined
+    const spoken = joined && !withdrawn ? joined.text : raw
     this.#clauses.clear()
+    // A rejected search cannot be reinterpreted as a model task, offered as
+    // a manual handoff, or answered by a tool on behalf of an earlier turn.
+    if (withdrawn || searchGuard(spoken)) {
+      this.#topics.clear()
+      trace('rule', 'unclear')
+      this.#hooks.note('本句未发给 DSH。')
+      return 'blocked'
+    }
     const c = spoken === raw ? direct : callControl(spoken)
     const handoff = joined?.explicit ? { kind: 'send' as const, text: c.text } : explicitHandoff(spoken)
     if (direct.kind === 'stop') {
@@ -1660,6 +1670,7 @@ export class NativeDialogue {
     }
     const c = controlText(raw)
     if (c.kind === 'invalid') return note('没有听清，请再说一遍。')
+    if (searchGuard(raw)) return note('本句未发给 DSH。')
     if (this.#reader?.echo(raw)) return note('听到了刚才的朗读，没有发送。')
     if (c.kind === 'stop') return this.#hooks.close('已关麦，任务继续。', 'manual')
     this.interrupt()
@@ -1732,6 +1743,8 @@ export class NativeDialogue {
     }
     const changed = '对话状态已变化，未发送，请再说一次。'
     if (this.#turn !== this.#at || this.#target !== this.#pending()) return note(changed)
+    // Typed requests and explicit replays do not always enter via official().
+    if (!lookup && c.kind === 'draft' && searchGuard(c.text)) return note('本句未发给 DSH。')
     this.#busy = true
     const revision = this.#taskRevision
     if (c.kind === 'cancel') {
