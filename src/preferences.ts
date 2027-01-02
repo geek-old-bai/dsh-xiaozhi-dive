@@ -20,6 +20,10 @@ export type Preferences = Record<Key, boolean>
 type PreferenceHost = EventTarget & { readonly localStorage: Pick<Storage, 'getItem' | 'setItem'> }
 type Listener = (value: Readonly<Preferences>) => void
 
+// The old shortcut was on by default. Only a new, explicit selection opts in.
+// Keep the old Dive and Skydive values intact for users who roll back.
+const composerKey = 'dsh-xiaozhi-dive.preferences.v2.composer'
+
 // Separate entries let two DSH windows change different switches concurrently.
 // Only XiaozhiDive overrides are persisted here. The client's own settings survive unload.
 export function createPreferences(
@@ -38,8 +42,10 @@ export function createPreferences(
     let next = { ...value }
     try {
       for (const key of clientKeys) {
-        const stored = host && readSetting(host.localStorage, prefix + key)
-        next[key] = key === 'composer' ? stored === 'true' : stored !== 'false'
+        next[key] =
+          key === 'composer'
+            ? host?.localStorage.getItem(composerKey) === 'true'
+            : !host || readSetting(host.localStorage, prefix + key) !== 'false'
       }
     } catch {
       // A transient read failure must not undo the client's existing choices.
@@ -54,7 +60,11 @@ export function createPreferences(
     const change = event as StorageEvent
     if (
       change.key !== null &&
-      !keys.some((key) => change.key === prefix + key || change.key === previousKey(prefix + key))
+      !keys.some((key) =>
+        key === 'composer'
+          ? change.key === composerKey
+          : change.key === prefix + key || change.key === previousKey(prefix + key),
+      )
     )
       return
     // A delayed storage event may already be superseded. Read the current values.
@@ -67,7 +77,7 @@ export function createPreferences(
     set(key: Key, enabled: boolean) {
       if (closed || !host || !keys.includes(key) || typeof enabled !== 'boolean') return false
       try {
-        host.localStorage.setItem(prefix + key, String(enabled))
+        host.localStorage.setItem(key === 'composer' ? composerKey : prefix + key, String(enabled))
       } catch {
         return false
       }

@@ -102,6 +102,28 @@ export function restoreTerm(actions: DraftActions, restore: Restore) {
   return applyEdit(actions, restore.at, restore.original)
 }
 
+// The desktop call belongs to the robot. Only mount the optional input shortcut
+// while requested so a hidden shortcut also leaves no slot in the DSH input bar.
+export function bindComposerSlot(
+  prefs: ReturnType<typeof createPreferences>,
+  register: () => () => void,
+) {
+  let remove: (() => void) | undefined
+  function sync({ composer }: { composer: boolean }) {
+    if (composer) remove ??= register()
+    else if (remove) {
+      remove()
+      remove = undefined
+    }
+  }
+  sync(prefs.get())
+  const unsubscribe = prefs.subscribe(sync)
+  return () => {
+    unsubscribe()
+    sync({ composer: false })
+  }
+}
+
 export function composerEntry(
   react: typeof React,
   core: XiaozhiDiveUI['xiaozhiClient'],

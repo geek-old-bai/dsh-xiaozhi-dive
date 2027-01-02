@@ -9,7 +9,7 @@ import { createPreferences, settingsComponent } from './preferences.ts'
 import type { SessionApi } from './dsh/api.ts'
 import { sidebar } from './dsh/sidebar.ts'
 import { settingsIcon } from './dsh/sidebar-icons.ts'
-import { composerEntry } from './composer.ts'
+import { bindComposerSlot, composerEntry } from './composer.ts'
 import robotStyles from './call-robot.css'
 import { createDesktopPhone } from './desktop/phone.ts'
 import { desktopControls } from './desktop/robot-ui.ts'
@@ -218,17 +218,19 @@ function install(
   ctx.provide('xiaozhiDive', bridge.api)
   const slot = 'conversation.input.right'
   ctx.slots.inject(slot, () =>
-    ctx.slots.register(
-      { name: slot, id: id + '-dictation', label: translation(core)('小智通话'), order: 70 },
-      composerEntry(
-        require('react'),
-        core,
-        api,
-        showSettings,
-        robotStyles,
-        require('react-dom').createPortal,
-        prefs,
-        guided,
+    bindComposerSlot(prefs, () =>
+      ctx.slots.register(
+        { name: slot, id: id + '-dictation', label: translation(core)('小智通话'), order: 70 },
+        composerEntry(
+          require('react'),
+          core,
+          api,
+          showSettings,
+          robotStyles,
+          require('react-dom').createPortal,
+          prefs,
+          guided,
+        ),
       ),
     ),
   )

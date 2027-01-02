@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.13</code> · TypeScript · <a href="LICENSE">MIT</a>
+  <code>@geek-old-bai/dsh-xiaozhi-dive</code> · <code>0.1.14</code> · TypeScript · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@ El [cliente Xiaozhi](https://github.com/geek-old-bai/dsh-xiaozhi-client) integra
 
 ## Instalación
 
-**XiaozhiDive 0.1.13 funciona por sí solo.** Puedes instalarlo desde Git o compilarlo desde el código fuente. Aún no está disponible en npm.
+**XiaozhiDive 0.1.14 funciona por sí solo.** Puedes instalarlo desde Git o compilarlo desde el código fuente. Aún no está disponible en npm.
 
 ### Compilar la copia local
 
@@ -67,10 +67,10 @@ dsh plugin --profile web add "git+https://github.com/geek-old-bai/dsh-xiaozhi-di
 
 ### Cliente independiente opcional
 
-Si ya usas el cliente Xiaozhi 0.6.10, déjalo habilitado en el mismo perfil de DSH. Dive comparte su barra lateral y el registro de herramientas MCP. Para probar esta configuración, puedes instalar por separado la revisión del cliente indicada aquí.
+Si ya usas el cliente Xiaozhi 0.6.11, déjalo habilitado en el mismo perfil de DSH. Dive comparte su barra lateral y el registro de herramientas MCP. Para probar esta configuración, puedes instalar por separado la revisión del cliente indicada aquí.
 
 ```text
-https://github.com/geek-old-bai/dsh-xiaozhi-client.git#9238623697b75708def3512f4f35338948a9d4aa
+https://github.com/geek-old-bai/dsh-xiaozhi-client.git#e1a59c26621db3abfaeff708fa2bd782cce442ee
 ```
 
 Al deshabilitar o desinstalar el cliente independiente, Dive vuelve al servicio integrado. El cambio de cliente termina la llamada en curso. Vuelve a conectarte después del cambio.
@@ -87,7 +87,9 @@ Al deshabilitar o desinstalar el cliente independiente, Dive vuelve al servicio 
 
 **Ventana de escritorio.** Puedes arrastrar el robot y mantenerlo visible al cambiar de aplicación. Windows usa Windows PowerShell y WPF, incluidos en el sistema. En Mac se necesitan las herramientas de línea de comandos de Xcode con Swift. Si la ventana nativa no está disponible, el robot aparece en la parte superior de DSH.
 
-**Audio en segundo plano.** Con el cliente integrado 0.6.10, el micrófono sigue activo por defecto durante una llamada al cambiar de aplicación o de espacio en macOS o al minimizar DSH. Si el cliente independiente está activo, Dive le da prioridad. Actualiza ambos complementos a la vez. Los clientes 0.6.8 y 0.6.9 solo admiten llamadas de Dive en primer plano. En Windows o Mac, abre **Ajustes de voz → Micrófono y eco → Micrófono** en el cliente Xiaozhi. Activa **Mantener la llamada al cambiar o minimizar ventanas** y guarda los cambios. Se aplican la próxima vez que actives el micrófono. Al bloquear la pantalla, suspender el equipo o colgar, el micrófono se apaga. Si no se puede verificar el estado del escritorio, se pausa la entrada de audio.
+**Audio en segundo plano.** Con el cliente integrado 0.6.11, el micrófono sigue activo por defecto durante una llamada al cambiar de aplicación o de espacio en macOS o al minimizar DSH. Si el cliente independiente está activo, Dive le da prioridad. Actualiza ambos complementos a la vez. Los clientes 0.6.8 y 0.6.9 solo admiten llamadas de Dive en primer plano. En Windows o Mac, abre **Ajustes de voz → Micrófono y eco → Micrófono** en el cliente Xiaozhi. Activa **Mantener la llamada al cambiar o minimizar ventanas** y guarda los cambios. Se aplican la próxima vez que actives el micrófono. Al bloquear la pantalla, suspender el equipo o colgar, el micrófono se apaga. Si no se puede verificar el estado del escritorio, se pausa la entrada de audio.
+
+En macOS, un error al interpretar el estado del escritorio podía dejar el micrófono en pausa. La captura se reanuda automáticamente al verificar el escritorio.
 
 ### Elegir una conversación en la barra lateral
 
@@ -117,7 +119,7 @@ La interfaz sigue el idioma de DSH. Estos ejemplos usan los comandos en chino qu
 
 **Cliente independiente.** Su entrada en la barra lateral está visible de forma predeterminada. Abre **Cliente Xiaozhi → Asistente DSH**. El interruptor para mostrar el cliente en la barra lateral solo aparece en este modo.
 
-En **Ajustes de DSH → XiaozhiDive**, el robot aparece de forma predeterminada y el acceso del cuadro de mensaje se oculta. Para añadirlo, activa **Mostrar el botón de llamada de Xiaozhi en el cuadro de mensaje**. Las ventanas que comparten el almacenamiento local sincronizan los cambios.
+En **Ajustes de DSH → XiaozhiDive**, el robot aparece de forma predeterminada y el acceso del cuadro de mensaje se oculta. Tras actualizar, vuelve a activar el botón manualmente con **Mostrar el botón de llamada de Xiaozhi en el cuadro de mensaje**. Las ventanas que comparten el almacenamiento local sincronizan los cambios.
 
 | Control | Al desactivarlo |
 | --- | --- |
@@ -182,7 +184,7 @@ Si SenseVoice está disponible en modo automático o SenseVoice, Dive puede comp
 
 ## Desarrollo
 
-Coloca el [código fuente del cliente Xiaozhi 0.6.10](https://github.com/geek-old-bai/dsh-xiaozhi-client) en la carpeta contigua `../dsh-xiaozhi-client`. Ejecuta estos comandos desde la raíz de XiaozhiDive.
+Coloca el [código fuente del cliente Xiaozhi 0.6.11](https://github.com/geek-old-bai/dsh-xiaozhi-client) en la carpeta contigua `../dsh-xiaozhi-client`. Ejecuta estos comandos desde la raíz de XiaozhiDive.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts

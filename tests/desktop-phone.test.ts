@@ -7,6 +7,8 @@ import test, { type TestContext } from 'node:test'
 import type { SessionApi, Binding } from '../src/dsh/api.ts'
 import type { CallEvents } from '../src/tasks/device/live-call.ts'
 import { createDesktopPhone } from '../src/desktop/phone.ts'
+import { bindComposerSlot } from '../src/composer.ts'
+import { createPreferences } from '../src/preferences.ts'
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
 function replace(t: TestContext, key: string, value: unknown) {
@@ -149,6 +151,39 @@ function fixture(t: TestContext) {
   const mute = (inputPaused: boolean) => monitor({ active: true, wake: 'armed', inputPaused })
   return { api, win, doc, life, phone, device, prompts, released, open, speak, mute }
 }
+
+test('通话中临时显示再隐藏输入框按钮，桌面机器人继续把语音送到当前会话', async (t) => {
+  const { phone, open, device, speak, prompts, mute } = fixture(t)
+  const data = new Map<string, string>()
+  const prefs = createPreferences(
+    Object.assign(new EventTarget(), {
+      localStorage: {
+        getItem: (key: string) => data.get(key) ?? null,
+        setItem: (key: string, value: string) => data.set(key, value),
+      },
+    }),
+  )
+  const views: string[] = []
+  const stop = bindComposerSlot(prefs, () =>
+    phone.subscribe(() => views.push(phone.get().sessionId ?? '')),
+  )
+  t.after(() => {
+    stop()
+    prefs.dispose()
+  })
+  await open()
+  assert.equal(views.length, 0)
+  prefs.set('composer', true)
+  mute(true)
+  assert.ok(views.includes('A'))
+  prefs.set('composer', false)
+  views.length = 0
+  mute(false)
+  await speak('蓝色')
+  assert.deepEqual(views, [])
+  assert.deepEqual(prompts, ['A/改成蓝色'])
+  assert.deepEqual(device, { opens: 1, stops: [], interrupts: 0 })
+})
 
 test('桌面核验期间显示暂停收音，恢复后再显示待唤醒', async (t) => {
   const { phone, open, device, mute } = fixture(t)

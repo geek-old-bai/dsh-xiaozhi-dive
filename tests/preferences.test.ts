@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createPreferences, settingsComponent, type Preferences } from '../src/preferences.ts'
+import { bindComposerSlot } from '../src/composer.ts'
 import { bindPreferences } from '../src/shared-panel.ts'
 import { preferFastDesktop } from '../src/settings-storage.ts'
 
@@ -91,7 +92,67 @@ test('one scoped override tracks just the two client entries and restores them o
   ])
 })
 
-test('defaults enable all features without writing to the Xiaozhi client settings', () => {
+test('the input button stays unregistered on fresh installs and upgrades until explicitly enabled', () => {
+  const oldDive = 'dsh-xiaozhi-dive.preferences.v1.composer'
+  const oldSkydive = 'dsh-xiaozhi-skydive.preferences.v1.composer'
+  for (const old of [[], [oldDive], [oldSkydive], [oldDive, oldSkydive]]) {
+    const { host, entries } = storage()
+    for (const key of old) entries.set(key, 'true')
+    const first = host()
+    const prefs = createPreferences(first)
+    const events: string[] = []
+    const stop = bindComposerSlot(prefs, () => {
+      events.push('register')
+      return () => events.push('unregister')
+    })
+    assert.deepEqual(prefs.get(), defaults)
+    first.notify(oldDive)
+    first.notify(oldSkydive)
+    prefs.set('floating', false)
+    prefs.set('floating', true)
+    assert.deepEqual(events, [])
+    assert.ok(prefs.set('composer', true))
+    prefs.set('sidebar', false)
+    prefs.set('reports', false)
+    assert.deepEqual(events, ['register'])
+    const reopened = createPreferences(host())
+    assert.equal(reopened.get().composer, true)
+    assert.ok(reopened.set('composer', false))
+    first.notify('dsh-xiaozhi-dive.preferences.v2.composer')
+    assert.deepEqual(events, ['register', 'unregister'])
+    assert.deepEqual(prefs.get(), { ...defaults, sidebar: false, reports: false })
+    for (const key of old) assert.equal(entries.get(key), 'true')
+    stop()
+    prefs.set('composer', true)
+    assert.equal(events.length, 2)
+    reopened.dispose()
+    prefs.dispose()
+  }
+})
+
+test('an opted-in shortcut registers once and is removed on slot disposal', () => {
+  const { host } = storage()
+  const prefs = createPreferences(host())
+  prefs.set('composer', true)
+  let slots = 0
+  const stop = bindComposerSlot(prefs, () => {
+    slots++
+    return () => {
+      slots--
+    }
+  })
+  assert.equal(slots, 1)
+  prefs.set('composer', false)
+  assert.equal(slots, 0)
+  prefs.set('composer', true)
+  assert.equal(slots, 1)
+  stop()
+  stop()
+  assert.equal(slots, 0)
+  prefs.dispose()
+})
+
+test('defaults hide the composer without writing to the Xiaozhi client settings', () => {
   const { host, entries } = storage()
   entries.set('xiaozhi-client.call.v1', '{"floating":false}')
   const prefs = createPreferences(host())
@@ -292,6 +353,7 @@ test('settings keep old clients compatible, translate live and roll back failed 
     if (!embedded) assert.equal(element('sidebar').disabled, !modern)
     assert.equal(element('floating').disabled, !modern)
     assert.equal(element('composer').disabled, false)
+    assert.equal(element('composer').checked, false)
     assert.equal(element('reports').disabled, false)
     assert.equal(element('fastDesktop-title').textContent, '优先快速操作电脑')
     assert.equal(
